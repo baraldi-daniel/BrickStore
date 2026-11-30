@@ -20,6 +20,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from backend import agenda, agente, estudio, lakebase, memoria
 from backend import servicos as S
 from backend.catalogo import CATALOGO, preco_efetivo
+from backend.guardrail import mascarar
 from backend.mcp_detetive import buscar_produtos, investigar, mcp, salvar_imagem
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -459,18 +460,26 @@ def progresso(tarefa: str):
 
 # ───────────────────────────── Detetive de Produtos ─────────────────────────────
 @app.post("/api/detetive")
-async def detetive(imagem: UploadFile = File(...), quantidade: int = Form(3), tarefa: str | None = Form(None)):
+async def detetive(imagem: UploadFile | None = File(None), texto: str | None = Form(None), quantidade: int = Form(3),
+                   tarefa: str | None = Form(None)):
+    """Busca por FOTO, por TEXTO ("tênis azul leve pra correr, até R$ 400") ou pelos dois ("igual a este, mas em preto")."""
     _pronto()
-    dados = await imagem.read()
+    dados = (await imagem.read()) if imagem else b""
+    texto = (texto or "").strip()
+    if not dados and not texto:
+        raise HTTPException(400, "Envie a foto de um produto ou descreva o que você procura")
     if len(dados) > 10 * 1024 * 1024:
         raise HTTPException(413, "Imagem maior que 10 MB")
+    if len(texto) > 500:
+        raise HTTPException(413, "Descrição maior que 500 caracteres")
+    texto, _ = mascarar(texto)   # CPF/cartão/telefone digitados por engano não vão para o modelo
 
     marcar = _marcador(tarefa)
 
     def rodar():
         marcar(0)
-        caminho = salvar_imagem(dados)
-        return {"caminho": caminho, **investigar(dados, quantidade, marcar)}
+        caminho = salvar_imagem(dados) if dados else None
+        return {"caminho": caminho, **investigar(dados or None, quantidade, marcar, texto=texto or None)}
     return await asyncio.to_thread(rodar)
 
 

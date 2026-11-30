@@ -13,7 +13,7 @@ Genie → MCPs próprios e gerenciados → agentes com guardrails em LangGraph �
 Lab fim a fim de uma **loja de departamentos fictícia**, rodando 100% na **Databricks**, só com recursos serverless.
 Você roda **um único notebook** (`INSTALAR`) e ganha um e-commerce completo com IA:
 
-- 🔎 **Detetive de Produtos**, um **servidor MCP próprio** de **busca visual**. Você manda a foto de um produto (um tênis, uma poltrona, um headset...), ele identifica o que é (tipo, cor, material, estilo) e acha no catálogo os produtos parecidos.
+- 🔎 **Detetive de Produtos**, um **servidor MCP próprio** de **busca visual e por descrição**. Você manda a foto de um produto (um tênis, uma poltrona, um headset...), descreve em texto o que quer (*"tênis azul leve pra correr, até R$ 400"*) ou faz os dois (*"igual a este, mas em preto"*). Ele monta o laudo (tipo, cor, material, estilo, preço máximo) e acha no catálogo os produtos parecidos.
 - 🛒 **"Quem comprou também comprou"** e **"Compre junto"**, com regras de associação por **cesta de pedido** (suporte, confiança e *lift*) em SQL puro.
 - 🤖 **Recomendação híbrida com ML**: regras + SVD (fatoração de matrizes) geram os candidatos e um **ranking com Gradient Boosting** (scikit-learn + MLflow + modelo no Unity Catalog) ordena para cada cliente. Um placar mostra o ganho sobre popularidade e regras.
 - 📄 **`ai_parse_document`** em dois usos:
@@ -59,7 +59,7 @@ Você roda **um único notebook** (`INSTALAR`) e ganha um e-commerce completo co
 |:-:|:-:|
 | ![Quem está comprando?](docs/imagens/01_perfis.png) <br> **Perfis de clientes** com histórico e estilo próprios | ![Detetive de produtos](docs/imagens/03_detetive.png) <br> **Detetive de produtos (MCP)**: foto do produto → laudo → parecidos |
 | ![Assistente multiagente](docs/imagens/04_assistente.png) <br> **Assistente multiagente**: monta o setup gamer e coloca o monitor na sacola (selos 🔀 do roteador e 🧠 da memória) | ![Previsão com ai_forecast](docs/imagens/05_previsao.png) <br> **Previsão de vendas sob demanda** com `ai_forecast` |
-| ![Painel de ML](docs/imagens/06_estudio_ml.png) <br> **Estúdio**: placar do modelo de recomendação | ![Grafo LangGraph](docs/imagens/07_grafo_langgraph.png) <br> **Grafo LangGraph**: guardrails como nós |
+| ![Painel de ML](docs/imagens/06_estudio_ml.png) <br> **Estúdio · Painel**: saúde da loja, manutenção e o quanto o modelo de recomendação acerta | ![Grafo LangGraph](docs/imagens/07_grafo_langgraph.png) <br> **Grafo LangGraph**: guardrails como nós |
 | ![Pergunta falada no Assistente](docs/imagens/08_voz_chat.png) <br> **🏢 Enterprise · Pergunta falada**: o 🎙️ grava, o **Whisper** transcreve e o áudio aparece no chat | ![Meus pedidos com protocolo do SAC](docs/imagens/09_pedidos_sac.png) <br> **Meus pedidos**: a troca aberta pelo Assistente aparece com protocolo no pedido |
 | ![Admin: todas as conversas](docs/imagens/10_admin_conversas.png) <br> **Modo Admin · Conversas**: todas as perguntas, com agente e modelo; bloqueadas em vermelho (Lakebase) | ![SAC por voz](docs/imagens/11_sac_voz.png) <br> **🏢 Enterprise · SAC por voz**: Whisper + `ai_classify` / `ai_extract`, cadastro da solicitação ligada ao pedido |
 
@@ -208,7 +208,7 @@ Fora do schema: o App, o Genie *"BrickStore · Genie de Dados"* e o dashboard *"
 | **Início** | Banner rotativo, departamentos, estilos, **Recomendado para você (ML)**, *Porque você comprou «X»*, Mais vendidos, Ofertas, *Seu estilo* | cache em memória + SQL personalizado + `recomendacoes_personalizadas` |
 | **Produto** | Preço e parcelamento, tamanhos, especificações, **Compre junto** com desconto, **Quem comprou também comprou** (confiança e lift) | `quem_comprou_tambem_comprou` |
 | **Carrinho** | Quantidades, frete, finalizar | INSERT em `pedidos` / `itens_pedido` |
-| **🔎 Detetive de Produtos** | **Busca visual**: foto de um produto → laudo (tipo, cor, material, estilo) → produtos parecidos com % de compatibilidade | MCP → Llama 4 Maverick (visão) → Vector Search |
+| **🔎 Detetive de Produtos** | **Busca visual e por descrição**: foto, texto ou os dois → laudo (tipo, cor, material, estilo, preço máximo) → produtos parecidos com % de compatibilidade. Com foto + texto, o texto manda | MCP → Llama 4 Maverick (visão) ou LLM (texto) → Vector Search |
 | **Busca** | Busca por significado ("luminária para sala escandinava até R$ 300") | `produtos_index` |
 | **Meus pedidos** | Histórico do cliente | `pedidos` |
 | **💬 Assistente** | Chat com anexo de imagem (e 🎙️ microfone, com `enterprise: true`). Mostra **qual agente atendeu**, as ferramentas usadas, **qual modelo respondeu** (🔀) e os selos de **guardrail**; coloca produtos **na sacola de verdade** (`adicionar_a_sacola`) e sabe o que já está nela | supervisor + 3 agentes + MCP Detetive + MCP do Genie + RAG, via roteador do Unity Gateway |
@@ -302,9 +302,10 @@ O servidor MCP está publicado em **dois lugares**, com o mesmo código (`app/ba
 | **App próprio `mcp-detetive-produtos`** (etapa `setup/06b_app_mcp`) | `https://<url-do-mcp-detetive-produtos>/mcp` | Aparece no **AI Playground** e em qualquer cliente MCP. O prefixo `mcp-` no nome do App é o que deixa ele visível no Playground |
 | Dentro do App da loja | `https://<url-da-loja>/mcp` | Usado pelo Assistente da loja (cliente MCP em memória) |
 
-Na raiz do App `mcp-detetive-produtos` há uma página que explica o servidor e lista as ferramentas. As 9 ferramentas:
+Na raiz do App `mcp-detetive-produtos` há uma página que explica o servidor e lista as ferramentas. As 10 ferramentas:
 
-- `investigar_imagem`
+- `investigar_imagem` (foto; texto opcional em `pedido`)
+- `investigar_descricao` (só texto, mesmo laudo da foto)
 - `analisar_imagem`
 - `buscar_produtos`
 - `quem_comprou_tambem_comprou`
@@ -557,7 +558,7 @@ brickstore/
 │   ├── backend/
 │   │   ├── servicos.py          ← SQL warehouse, Vector Search, LLM, Volumes, Genie
 │   │   ├── catalogo.py          ← cache de produtos, vitrine, compre junto, recomendações (endpoint + tabela)
-│   │   ├── mcp_detetive.py      ← 🔎 servidor MCP Detetive de Produtos (9 ferramentas)
+│   │   ├── mcp_detetive.py      ← 🔎 servidor MCP Detetive de Produtos (10 ferramentas)
 │   │   ├── grafo.py             ← 🕸️ grafo LangGraph: guardrails como nós + supervisor + agentes
 │   │   ├── agente.py            ← prompts e ferramentas dos agentes (Vendas, Pós-venda, Analista)
 │   │   ├── guardrail.py         ← mascaramento, regras de bloqueio e LLM-juiz

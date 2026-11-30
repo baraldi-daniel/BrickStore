@@ -639,80 +639,128 @@ async function paginaPedidos(_a, _q, tok) {
 }
 
 /* ───────────── Detetive de produtos ───────────── */
-// etapas reais do backend (main.py /api/detetive → mcp_detetive.investigar)
-const FASES_DET = ["Enviando a foto para o Volume…", "Lendo o produto com o modelo de visão (cor, material, tipo, estilo)…",
-  "Buscando parecidos no catálogo (Vector Search) e ranqueando…"];
+// etapas reais do backend (main.py /api/detetive → mcp_detetive.investigar). Etapa 1 = montar o LAUDO (pela foto ou pelo texto)
+const FASES_DET = {
+  foto: ["Enviando a foto para o Volume…", "Lendo o produto com o modelo de visão (cor, material, tipo, estilo)…",
+    "Buscando parecidos no catálogo (Vector Search) e ranqueando…"],
+  "foto+texto": ["Enviando a foto para o Volume…", "Lendo a foto e o seu pedido com o modelo de visão (o texto manda)…",
+    "Buscando no catálogo (Vector Search), filtrando e ranqueando…"],
+  texto: ["Preparando o pedido…", "Entendendo o pedido com o modelo de linguagem (tipo, cor, material, estilo, preço)…",
+    "Buscando no catálogo (Vector Search), filtrando e ranqueando…"],
+};
+const SUGESTOES_DET = ["tênis de corrida azul até R$ 400", "poltrona de veludo para sala escandinava",
+  "headset gamer sem fio até R$ 200", "luminária de piso estilo boho"];
+const ORIGEM_DET = { foto: "Busca visual", texto: "Busca por descrição", "foto+texto": "Busca visual + descrição" };
 const compatHTML = p => {
   if (p.compatibilidade == null) return "";
   const v = Math.round(fracao(p.compatibilidade) * 100);
   return `<div class="compat"><div class="anel" style="--p:${v}"><b>${v}</b></div><div><span>compatibilidade</span>
     <ul>${(p.pistas || []).slice(0, 3).map(x => `<li>${escHTML(x)}</li>`).join("")}</ul></div></div>`;
 };
+// sem foto: desenha o produto pedido (ícone do tipo + cor + estilo do laudo)
+const arteLaudo = l => `<div class="laudo-arte">${arteProduto({ chave: l.pedido || l.tipo, nome: l.tipo || "", tipo: l.tipo,
+  icone: l.icone, cor_hex: (l.cores_hex || [])[0], estilo_id: l.estilo_provavel })}</div>`;
 function laudoHTML(r, url) {
   const l = r.laudo || {};
   const prods = r.produtos || [];
+  const origem = l.origem || (url ? "foto" : "texto");
   reg(prods);
   const cores = (l.cores_hex || []).map(c => `<i style="background:${hexOK(c)}" title="${escHTML(c)}"></i>`).join("");
+  const preco = l.preco_max ? `até ${reais(l.preco_max)}` : "";
+  const campos = [["Cor", l.cor], ["Material", l.material], ["Estilo", l.estilo_nome],
+    origem === "texto" ? ["Preço máximo", preco] : ["Produto reconhecido", l.produto_reconhecido]];
+  if (origem === "foto+texto" && preco) campos.push(["Preço máximo", preco]);
+  const vazio = l.preco_max ? `Nenhum produto parecido até ${reais(l.preco_max)}. Tente aumentar o valor ou descrever de outro jeito.`
+    : origem === "texto" ? "Nenhum produto encontrado para essa descrição. Tente dizer o tipo de produto (tênis, poltrona, headset…)."
+    : "Nenhum produto parecido encontrado. Tente uma foto com o produto mais em destaque.";
   return `<div class="laudo">
-      <div class="laudo-topo"><img src="${url}" alt="Foto analisada">
+      <div class="laudo-topo">${url ? `<img src="${url}" alt="Foto analisada">` : arteLaudo(l)}
         <div>
-          <span class="kicker">Busca visual · ${escHTML(l.tipo || "Produto")}</span>
+          <span class="kicker">${ORIGEM_DET[origem] || "Busca"} · ${escHTML(l.tipo || "Produto")}</span>
           <h2>${escHTML(l.descricao || l.tipo || "Produto não identificado")}</h2>
-          <div class="paleta">${cores}</div>
+          ${l.pedido ? `<p class="laudo-pedido">Você pediu: <q>${escHTML(l.pedido)}</q></p>` : ""}
+          ${cores ? `<div class="paleta">${cores}</div>` : ""}
           <div class="chips">${(l.atributos || []).map(a => `<span>${escHTML(a)}</span>`).join("")}</div>
-          <dl class="laudo-dl">
-            <div><dt>Cor</dt><dd>${escHTML(l.cor || "—")}</dd></div>
-            <div><dt>Material</dt><dd>${escHTML(l.material || "—")}</dd></div>
-            <div><dt>Estilo</dt><dd>${escHTML(l.estilo_nome || "—")}</dd></div>
-            <div><dt>Produto reconhecido</dt><dd>${escHTML(l.produto_reconhecido || "—")}</dd></div>
-          </dl>
+          <dl class="laudo-dl">${campos.map(([k, v]) => `<div><dt>${k}</dt><dd>${escHTML(v || "—")}</dd></div>`).join("")}</dl>
         </div>
       </div>
       ${l.veredito ? `<blockquote class="veredito">${escHTML(l.veredito)}</blockquote>` : ""}
-      ${l.consulta_busca ? `<p class="consulta">Consulta ao catálogo: <code>${escHTML(l.consulta_busca)}</code></p>` : ""}
+      ${l.consulta_busca ? `<p class="consulta">Consulta ao catálogo: <code>${escHTML(l.consulta_busca)}</code>${l.preco_max ? ` · filtro: preço ≤ <code>${escHTML(reais(l.preco_max))}</code>` : ""}</p>` : ""}
     </div>
     <section class="det-item">
-      <header><span class="kicker">Resultado</span><h3>Produtos parecidos na loja</h3>
+      <header><span class="kicker">Resultado</span><h3>${origem === "texto" ? "Produtos para o seu pedido" : "Produtos parecidos na loja"}</h3>
         <span class="det-tags">${numPT(prods.length)} encontrado(s)</span></header>
       ${prods.length ? trilhoHTML(prods.map(p => `<div class="det-prod">${produtoHTML(p, { semAssoc: true })}${compatHTML(p)}</div>`).join(""))
-        : `<p class="assoc-legenda">Nenhum produto parecido encontrado. Tente uma foto com o produto mais em destaque.</p>`}
+        : `<p class="assoc-legenda">${vazio}</p>`}
     </section>`;
 }
 function paginaDetetive(_a, _q, tok) {
   const ok = montar(tok, `<div class="container pagina">
     <section class="det-hero">
       <div><span class="kicker">MCP · visão computacional · Vector Search</span><h1>Detetive de produtos</h1>
-        <p>Busca visual: mande a foto de um produto. O Detetive identifica o que é (tipo, cor, material, estilo) e encontra na loja os produtos parecidos.</p></div>
+        <p>Mande a foto de um produto, descreva em texto o que você quer, ou faça os dois. O Detetive monta o laudo (tipo, cor, material, estilo, preço) e encontra na loja os produtos parecidos.</p></div>
       <div class="det-lupa" aria-hidden="true"><svg viewBox="0 0 200 200"><circle cx="84" cy="84" r="54" fill="rgba(255,255,255,.08)" stroke="#FF5F46" stroke-width="12"/><path d="M124 124 L170 170" stroke="#FF3621" stroke-width="20" stroke-linecap="round"/><path d="M54 72 q18 -22 46 -12" stroke="#fff" stroke-opacity=".55" stroke-width="6" fill="none" stroke-linecap="round"/></svg></div>
     </section>
     <div class="det-grid">
-      <div class="det-entrada">
+      <form class="det-entrada" id="det-form">
         <label class="drop" id="drop"><input type="file" accept="image/*" hidden id="det-arquivo">
           <span class="drop-icone">${ICO.upload}</span><b>Arraste a foto de um produto</b><span>ou clique para escolher · JPG, PNG ou WEBP</span></label>
-        <p class="assoc-legenda det-dica">Funciona melhor com um produto em destaque: um tênis, uma poltrona, um headset, uma luminária…</p>
-      </div>
-      <div id="det-resultado" class="det-resultado"><div class="painel-vazio">Aguardando a primeira foto…</div></div>
+        <div class="det-foto oculto" id="det-foto"><img alt="Foto escolhida" id="det-foto-img">
+          <div><b>Foto escolhida</b><span>O texto abaixo, se houver, vale junto com ela.</span>
+            <button type="button" class="link" id="det-tirar">Remover foto</button></div></div>
+        <div class="det-ou"><span>e / ou</span></div>
+        <label class="det-texto"><b>Descreva o que você quer</b>
+          <textarea id="det-texto" rows="3" maxlength="500" placeholder="Ex.: tênis azul leve pra correr, até R$ 400 · com foto: igual a este, mas em preto"></textarea></label>
+        <div class="det-sug">${SUGESTOES_DET.map(q => `<button type="button" class="chip" data-q="${escHTML(q)}">${escHTML(q)}</button>`).join("")}</div>
+        <button class="btn btn-lava det-buscar" id="det-buscar">Investigar</button>
+        <p class="assoc-legenda det-dica">Foto: funciona melhor com um produto em destaque. Foto + texto: o texto manda (cor, material, preço).</p>
+      </form>
+      <div id="det-resultado" class="det-resultado"><div class="painel-vazio">Aguardando uma foto ou uma descrição…</div></div>
     </div></div>${rodapeHTML()}`);
   if (!ok) return;
-  const inp = $("#det-arquivo"), drop = $("#drop");
-  inp.onchange = () => inp.files[0] && investigar(inp.files[0]);
+  const inp = $("#det-arquivo"), drop = $("#drop"), form = $("#det-form"), txt = $("#det-texto");
+  let foto = null;
+  const escolher = arq => {
+    if (!arq) return;
+    foto = arq;
+    $("#det-foto-img").src = URL.createObjectURL(arq);
+    $("#det-foto").classList.remove("oculto"); drop.classList.add("oculto");
+    form.requestSubmit();               // foto escolhida → investiga na hora (com o texto, se já houver)
+  };
+  inp.onchange = () => escolher(inp.files[0]);
   drop.ondragover = e => { e.preventDefault(); drop.classList.add("sobre"); };
   drop.ondragleave = () => drop.classList.remove("sobre");
-  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("sobre"); if (e.dataTransfer.files[0]) investigar(e.dataTransfer.files[0]); };
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("sobre"); escolher(e.dataTransfer.files[0]); };
+  $("#det-tirar").onclick = () => { foto = null; inp.value = ""; $("#det-foto").classList.add("oculto"); drop.classList.remove("oculto"); txt.focus(); };
+  $$(".det-sug [data-q]").forEach(b => b.onclick = () => { txt.value = b.dataset.q; form.requestSubmit(); });
+  txt.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } };
+  form.onsubmit = e => {
+    e.preventDefault();
+    const texto = txt.value.trim();
+    if (!foto && !texto) { toast(`<div class="toast-txt"><b>Falta o pedido</b><span>Mande a foto de um produto ou descreva o que você quer.</span></div>`); txt.focus(); return; }
+    investigar(foto, texto);
+  };
 }
-async function investigar(arquivo) {
-  const res = $("#det-resultado");
-  const url = URL.createObjectURL(arquivo);
-  res.innerHTML = `<div class="scan"><div class="scan-img"><img src="${url}" alt=""><div class="scan-linha"></div></div>
-    <div class="scan-fase" id="det-fase">${FASES_DET[0]}</div><div class="scan-barra"><i></i></div></div>`;
-  const acomp = acompanhar(p => { const f = $("#det-fase"); if (f && FASES_DET[p]) f.textContent = FASES_DET[p]; });
+async function investigar(arquivo, texto = "") {
+  const res = $("#det-resultado"), botao = $("#det-buscar");
+  const url = arquivo ? URL.createObjectURL(arquivo) : null;
+  const fases = FASES_DET[arquivo && texto ? "foto+texto" : arquivo ? "foto" : "texto"];
+  res.innerHTML = `<div class="scan">${url ? `<div class="scan-img"><img src="${url}" alt=""><div class="scan-linha"></div></div>`
+    : `<div class="scan-texto"><q>${escHTML(texto)}</q><div class="scan-linha"></div></div>`}
+    <div class="scan-fase" id="det-fase">${fases[0]}</div><div class="scan-barra"><i></i></div></div>`;
+  if (botao) botao.disabled = true;
+  const acomp = acompanhar(p => { const f = $("#det-fase"); if (f && fases[p]) f.textContent = fases[p]; });
   try {
-    const fd = new FormData(); fd.append("imagem", arquivo); fd.append("quantidade", "8"); fd.append("tarefa", acomp.tarefa);
+    const fd = new FormData();
+    if (arquivo) fd.append("imagem", arquivo);
+    if (texto) fd.append("texto", texto);
+    fd.append("quantidade", "8"); fd.append("tarefa", acomp.tarefa);
     const r = await apiForm("/api/detetive", fd);
     acomp.parar();
     res.innerHTML = laudoHTML(r, url);
     ligarTrilhos(res);
-  } catch (e) { acomp.parar(); res.innerHTML = `<div class="painel painel-erro"><b>A busca visual falhou</b><span>${escHTML(e.message)}</span></div>`; }
+  } catch (e) { acomp.parar(); res.innerHTML = `<div class="painel painel-erro"><b>A busca falhou</b><span>${escHTML(e.message)}</span></div>`; }
+  finally { if (botao) botao.disabled = false; }
 }
 
 /* ───────────── Estúdio (controle da loja) ───────────── */
@@ -727,7 +775,7 @@ function paginaEstudio([sub = "painel"], _q, tok) {
   // SAC por voz (Whisper): a aba só aparece no workspace corporativo com o endpoint do Whisper e a tabela atendimentos_voz
   const abas = E.sacVoz ? [...ESTUDIO_ABAS.slice(0, 4), ["voz", "SAC por voz"], ...ESTUDIO_ABAS.slice(4)] : ESTUDIO_ABAS;
   const ok = montar(tok, cabecalhoPagina({ kicker: "Controle", titulo: "Estúdio",
-    sub: "Cadastre produtos a partir de fichas técnicas em PDF do fornecedor, mantenha a central de ajuda e acompanhe os índices de busca." })
+    sub: "Cadastre produtos a partir de fichas em PDF, acompanhe vendas e recomendações, pergunte aos dados e cuide da central de ajuda." })
     + `<div class="container"><nav class="abas">${abas.map(([k, n]) => `<a href="#/estudio/${k}" data-aba="${k}" class="${k === sub ? "ativo" : ""}">${n}</a>`).join("")}</nav><div id="aba"></div></div>${rodapeHTML()}`);
   if (!ok) return;
   if (E.sacVoz === undefined) {   // descobre uma vez se o SAC por voz está instalado e redesenha as abas
@@ -795,15 +843,18 @@ async function dadosAcesso(acao) {
   const m = d.mascarado;
   box.innerHTML = `<h3>Dados sensíveis (ABAC)</h3>
     <div class="abac-status ${m ? "on" : "off"}">${m ? "Mascarados" : "Liberados"}</div>
-    <p class="assoc-legenda">Governed tag <code>${escHTML(d.tag)}</code> nas colunas abaixo → a policy <code>${escHTML(d.policy || "")}</code> mascara
-      <b>tudo menos a penúltima letra</b>. Revogar = <b>pôr</b> a tag; liberar = <b>tirar</b> a tag (um job roda como o dono da tabela).</p>
-    <ul class="abac-cols">${d.colunas.map(c => `<li><code>${escHTML(c.coluna)}</code> ${c.protegida ? "com a tag" : "sem a tag"}</li>`).join("")}</ul>
-    <div class="botoes"><button class="btn ${m ? "btn-lava" : "btn-borda"}" id="abac-liberar" ${m ? "" : "disabled"}>Liberar acesso</button>
+    <p class="abac-frase">${m ? "Nome e e-mail dos clientes aparecem escondidos (só a penúltima letra fica visível), inclusive nas respostas ao lado."
+      : "Nome e e-mail dos clientes aparecem completos, inclusive nas respostas ao lado."}</p>
+    <ul class="abac-cols">${d.colunas.map(c => `<li><code>${escHTML(c.coluna)}</code><span class="op-selo ${c.protegida ? "alerta" : "ok"}">${c.protegida ? "protegida" : "aberta"}</span></li>`).join("")}</ul>
+    <div class="botoes abac-botoes"><button class="btn ${m ? "btn-lava" : "btn-borda"}" id="abac-liberar" ${m ? "" : "disabled"}>Liberar acesso</button>
       <button class="btn ${m ? "btn-borda" : "btn-lava"}" id="abac-revogar" ${m ? "disabled" : ""}>Revogar acesso</button></div>
-    ${(d.amostra || []).length ? `<h4>Como os dados aparecem agora</h4><table class="tabela-ml abac-amostra"><thead><tr><th>Cliente</th><th>Nome</th><th>E-mail</th></tr></thead>
+    ${(d.amostra || []).length ? `<h4 class="abac-amostra-t">Como os dados aparecem agora</h4><table class="tabela-ml abac-amostra"><thead><tr><th>Cliente</th><th>Nome</th><th>E-mail</th></tr></thead>
       <tbody>${d.amostra.map(a => `<tr><td class="mono">${escHTML(a.cliente_id)}</td><td class="mono">${escHTML(a.nome)}</td><td class="mono">${escHTML(a.email)}</td></tr>`).join("")}</tbody></table>` : ""}
-    ${d.sql ? `<details class="fc-sql" open><summary>SQL executado pelo ${escHTML(d.executado_por || "")}${d.ms ? ` · ${(d.ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} s` : ""}</summary><pre class="sql">${escHTML(d.sql.join(";\n") + ";")}</pre>
-      ${d.job_link ? `<a href="${escHTML(d.job_link)}" target="_blank" rel="noopener">ver a execução do job ↗</a>` : ""}</details>` : ""}`;
+    ${d.sql ? `<details class="fc-sql"><summary>SQL executado pelo ${escHTML(d.executado_por || "")}${d.ms ? ` · ${(d.ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} s` : ""}</summary><pre class="sql">${escHTML(d.sql.join(";\n") + ";")}</pre>
+      ${d.job_link ? `<a href="${escHTML(d.job_link)}" target="_blank" rel="noopener">ver a execução do job ↗</a>` : ""}</details>` : ""}
+    <details class="op-tec"><summary>Como funciona (ABAC)</summary><p class="assoc-legenda">As colunas recebem a governed tag <code>${escHTML(d.tag)}</code>;
+      a policy <code>${escHTML(d.policy || "")}</code> no schema mascara toda coluna com essa tag. <b>Revogar</b> põe a tag, <b>liberar</b> tira; quem executa é um job
+      que roda como quem instalou o lab (dono da tabela).</p></details>`;
   const bl = $("#abac-liberar"), br = $("#abac-revogar");
   const clicar = (b, v) => b && (b.onclick = async () => { b.disabled = true;
     b.innerHTML = `<span class="spin"></span> ${v ? "liberando" : "revogando"}… (job serverless, ~30 s)`;
@@ -824,28 +875,23 @@ function dadosRespostaHTML(r, q) {
   const inicial = podeGrafico && r.pediu_grafico ? "grafico" : cols.length ? "tabela" : vistas[0] && vistas[0][0];
   const seg = ((r.ms || 0) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
   return `<div class="dados-meta">${selo}<span>Genie · ${seg} s</span></div>
-    ${r.texto ? `<div class="dados-texto curto">${md(r.texto)}</div><button type="button" class="link dados-mais oculto">mostrar mais</button>` : ""}
+    ${r.texto ? `<div class="dados-texto">${md(r.texto)}</div>` : ""}
     ${!cols.length && !r.texto ? `<p class="assoc-legenda">O Genie não trouxe resultado.</p>` : ""}
     ${vistas.length ? `<div class="dados-vistas">${vistas.map(([k, n]) => `<button type="button" data-vista="${k}" class="${k === inicial ? "sel" : ""}">${n}</button>`).join("")}</div>` : ""}
     ${podeGrafico ? `<div class="dados-vista ${inicial === "grafico" ? "" : "oculto"}" data-vista="grafico"><div class="dados-graf" data-cols="${escHTML(JSON.stringify(cols))}"
-      data-linhas="${escHTML(JSON.stringify(linhas.slice(0, 30)))}" data-q="${escHTML(q)}"></div></div>` : ""}
+      data-linhas="${escHTML(JSON.stringify(linhas))}" data-q="${escHTML(q)}"></div></div>` : ""}
     ${cols.length ? `<div class="dados-vista ${inicial === "tabela" ? "" : "oculto"}" data-vista="tabela">${tabela}</div>` : ""}
     ${r.sql ? `<div class="dados-vista ${inicial === "sql" ? "" : "oculto"}" data-vista="sql"><pre class="sql">${escHTML(r.sql)}</pre></div>` : ""}`;
 }
 function ligarRespostaDados(resp) {
   const g = resp.querySelector(".dados-graf");
-  const desenhar = () => { if (g && !g.dataset.ok) { g.innerHTML = graficoDadosSVG(JSON.parse(g.dataset.cols), JSON.parse(g.dataset.linhas), g.dataset.q); g.dataset.ok = 1; } };
+  const desenhar = () => { if (g && !g.dataset.ok) { g.innerHTML = graficoDadosSVG(JSON.parse(g.dataset.cols), JSON.parse(g.dataset.linhas), g.dataset.q); g.dataset.ok = 1; ligarDicaDados(g); } };
   if (g && !resp.querySelector('.dados-vista[data-vista="grafico"]').classList.contains("oculto")) desenhar();
   $$(".dados-vistas button", resp).forEach(b => b.onclick = () => {
     $$(".dados-vistas button", resp).forEach(x => x.classList.toggle("sel", x === b));
     $$(".dados-vista", resp).forEach(v => v.classList.toggle("oculto", v.dataset.vista !== b.dataset.vista));
     if (b.dataset.vista === "grafico") desenhar();
   });
-  const t = resp.querySelector(".dados-texto"), mais = resp.querySelector(".dados-mais");
-  if (t && mais && t.scrollHeight > t.clientHeight + 4) {
-    mais.classList.remove("oculto");
-    mais.onclick = () => { const curto = t.classList.toggle("curto"); mais.textContent = curto ? "mostrar mais" : "mostrar menos"; };
-  }
 }
 // gráfico a partir do resultado: 1ª coluna de texto = rótulo, 1ª numérica (que não seja id/ano/mês) = valor;
 // linha (datas ou "linha" na pergunta), pizza ("pizza"/"rosca") ou barras; passe o mouse para ver o valor
@@ -853,37 +899,86 @@ function graficoDadosSVG(cols, linhas, q) {
   const numerica = i => linhas.every(l => l[i] === null || ehNumero(l[i]));
   let iv = cols.findIndex((c, i) => numerica(i) && !/(^|_)(id|ano|mes|m[eê]s)$/i.test(c));
   if (iv < 0) iv = cols.findIndex((c, i) => numerica(i));
-  let ir = cols.findIndex((c, i) => i !== iv && !numerica(i));
+  const ehData = i => linhas.every(l => /^\d{4}-\d{2}/.test(String(l[i] ?? "")));
+  // rótulo: se há coluna de data e o pedido fala de tempo (ou é linha), ela vira o eixo X
+  const id = cols.findIndex((c, i) => i !== iv && ehData(i));
+  let ir = id >= 0 && (/tempo|dia|data|m[eê]s|semana|linha|evolu|hist/i.test(q) || cols.filter((c, i) => i !== iv && !numerica(i)).length === 1)
+    ? id : cols.findIndex((c, i) => i !== iv && !numerica(i));
   if (ir < 0) ir = iv === 0 ? 1 : 0;
-  const pts = linhas.map(l => ({ r: String(l[ir] ?? ""), v: Number(l[iv]) || 0 })).slice(0, 24);
-  const datas = pts.every(p => /^\d{4}-\d{2}/.test(p.r));
+  const datas = ir === id && id >= 0;
+  let pts = linhas.map(l => ({ r: String(l[ir] ?? ""), v: Number(l[iv]) || 0 }));
+  if (datas) {   // série no tempo: ordena e soma o que cair no mesmo dia/mês
+    const soma = new Map(); pts.forEach(p => { const k = p.r.slice(0, 10); soma.set(k, (soma.get(k) || 0) + p.v); });
+    pts = [...soma].sort((a, b) => a[0].localeCompare(b[0])).map(([r, v]) => ({ r, v }));
+  } else pts = pts.slice(0, 24);
   const tipo = /pizza|rosca/i.test(q) ? "pizza" : (datas || /linha/i.test(q)) ? "linha" : "barras";
   const fmt = v => v.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
-  const rot = r => datas ? r.slice(0, 10).split("-").reverse().join("/").replace(/^01\//, "") : r;
-  const titulo = `<p class="dados-graf-t">${escHTML(cols[iv])} por ${escHTML(cols[ir])}</p>`;
+  const anos = new Set(pts.map(p => p.r.slice(0, 4))).size > 1;
+  const rot = r => { if (!datas) return r; const [a, m, d] = r.slice(0, 10).split("-");
+    return d ? `${d}/${m}${anos ? "/" + a.slice(2) : ""}` : `${m}/${a}`; };
+  const rotLongo = r => datas ? r.slice(0, 10).split("-").reverse().join("/") : r;
+  const dica = (r, v, extra = "") => `data-dica="${escHTML(`<b>${escHTML(rotLongo(r))}</b><span>${escHTML(cols[iv])}: <b>${fmt(v)}</b>${extra}</span>`)}"`;
+  const titulo = `<p class="dados-graf-t">${escHTML(cols[iv])} por ${escHTML(cols[ir])}${datas && pts.length > 1 ? ` · ${escHTML(rotLongo(pts[0].r))} a ${escHTML(rotLongo(pts[pts.length - 1].r))}` : ""}</p>`;
+  const caixa = corpo => `<div class="dados-graf-caixa">${corpo}<div class="fc-dica dados-dica oculto"></div></div>`;
   if (tipo === "pizza") {
     const tot = pts.reduce((a, p) => a + Math.max(0, p.v), 0) || 1, cores = ["#FF3621", "#1B3139", "#2272B4", "#00A972", "#FFAB00", "#8A6FDF", "#98102A", "#5A6F77"];
     let ang = -Math.PI / 2;
     const fatias = pts.map((p, k) => {
       const a = (Math.max(0, p.v) / tot) * Math.PI * 2, x1 = 150 + 110 * Math.cos(ang), y1 = 130 + 110 * Math.sin(ang);
       ang += a; const x2 = 150 + 110 * Math.cos(ang), y2 = 130 + 110 * Math.sin(ang);
-      return `<path d="M150,130 L${x1.toFixed(1)},${y1.toFixed(1)} A110,110 0 ${a > Math.PI ? 1 : 0} 1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${cores[k % cores.length]}"><title>${escHTML(rot(p.r))}: ${fmt(p.v)} (${(100 * p.v / tot).toFixed(1)}%)</title></path>`;
+      return `<path d="M150,130 L${x1.toFixed(1)},${y1.toFixed(1)} A110,110 0 ${a > Math.PI ? 1 : 0} 1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${cores[k % cores.length]}" class="dados-fatia" ${dica(p.r, p.v, ` (${(100 * p.v / tot).toFixed(1)}%)`)}/>`;
     });
-    return `${titulo}<div class="dados-pizza"><svg viewBox="0 0 300 260"><g>${fatias.join("")}</g><circle cx="150" cy="130" r="55" fill="#fff"/></svg>
-      <ul>${pts.map((p, k) => `<li><i style="background:${cores[k % cores.length]}"></i>${escHTML(rot(p.r))} <b>${(100 * p.v / tot).toFixed(1)}%</b></li>`).join("")}</ul></div>`;
+    return titulo + caixa(`<div class="dados-pizza"><svg viewBox="0 0 300 260"><g>${fatias.join("")}</g><circle cx="150" cy="130" r="55" fill="#fff"/></svg>
+      <ul>${pts.map((p, k) => `<li ${dica(p.r, p.v, ` (${(100 * p.v / tot).toFixed(1)}%)`)}><i style="background:${cores[k % cores.length]}"></i>${escHTML(rot(p.r))} <b>${(100 * p.v / tot).toFixed(1)}%</b></li>`).join("")}</ul></div>`);
   }
   const max = Math.max(...pts.map(p => p.v), 0) || 1;
   if (tipo === "linha") {
-    const W = 720, H = 260, M = { l: 70, r: 16, t: 14, b: 34 };
-    const X = i => M.l + (i / Math.max(1, pts.length - 1)) * (W - M.l - M.r), Y = v => M.t + (1 - v / (max * 1.08)) * (H - M.t - M.b);
-    return `${titulo}<svg class="dados-svg" viewBox="0 0 ${W} ${H}">
-      ${[0, .5, 1].map(t => `<line x1="${M.l}" x2="${W - M.r}" y1="${Y(t * max)}" y2="${Y(t * max)}" class="grade"/><text x="${M.l - 6}" y="${Y(t * max) + 4}" text-anchor="end">${fmt(Math.round(t * max))}</text>`).join("")}
+    const W = 720, H = 260, M = { l: 56, r: 22, t: 14, b: 30 };
+    const X = i => M.l + (pts.length > 1 ? i / (pts.length - 1) : .5) * (W - M.l - M.r), Y = v => M.t + (1 - v / (max * 1.08)) * (H - M.t - M.b);
+    const passo = Math.max(1, Math.ceil(pts.length / 7));   // no máximo ~7 rótulos no eixo X
+    const marcas = pts.map((p, i) => i).filter(i => i % passo === 0 || i === pts.length - 1).filter((i, k, a) => !(k === a.length - 2 && a[k + 1] - i < passo * .6));
+    const nice = [0, .5, 1].map(t => t * max);
+    const dados = pts.map((p, i) => ({ x: +X(i).toFixed(1), y: +Y(p.v).toFixed(1), r: rotLongo(p.r), v: fmt(p.v) }));
+    return titulo + caixa(`<svg class="dados-svg dados-linha" viewBox="0 0 ${W} ${H}" data-w="${W}" data-h="${H}" data-pontos="${escHTML(JSON.stringify(dados))}" data-nome="${escHTML(cols[iv])}">
+      ${nice.map(v => `<line x1="${M.l}" x2="${W - M.r}" y1="${Y(v)}" y2="${Y(v)}" class="grade"/><text x="${M.l - 8}" y="${Y(v) + 4}" text-anchor="end">${fmt(Math.round(v * 100) / 100)}</text>`).join("")}
       <path d="${pts.map((p, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join(" ")}" class="real"/>
-      ${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="4" class="dados-pt"><title>${escHTML(rot(p.r))}: ${fmt(p.v)}</title></circle>
-        <text x="${X(i)}" y="${H - 10}" text-anchor="middle">${escHTML(rot(p.r).slice(0, 10))}</text>`).join("")}</svg>`;
+      ${pts.length <= 40 ? pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="3" class="dados-pt"/>`).join("") : ""}
+      ${marcas.map(i => `<text x="${X(i)}" y="${H - 8}" text-anchor="${i === 0 ? "start" : i === pts.length - 1 ? "end" : "middle"}">${escHTML(rot(pts[i].r))}</text>`).join("")}
+      <line class="fc-guia oculto" y1="${M.t}" y2="${H - M.b}"/><circle class="fc-ponto prev oculto" r="5"/></svg>`);
   }
-  return `${titulo}<div class="dados-barras">${pts.map(p => `<div class="barra" title="${escHTML(p.r)}: ${fmt(p.v)}"><span class="rot">${escHTML(p.r)}</span>
-    <span class="dados-trilho"><span class="enche" style="width:${(100 * Math.max(0, p.v) / max).toFixed(1)}%"></span></span><b>${fmt(p.v)}</b></div>`).join("")}</div>`;
+  return titulo + caixa(`<div class="dados-barras">${pts.map(p => `<div class="barra" ${dica(p.r, p.v)}><span class="rot">${escHTML(p.r)}</span>
+    <span class="dados-trilho"><span class="enche" style="width:${(100 * Math.max(0, p.v) / max).toFixed(1)}%"></span></span><b>${fmt(p.v)}</b></div>`).join("")}</div>`);
+}
+// hover dos gráficos do Dados: linha = ponto mais próximo do mouse; barras/pizza = elemento com data-dica
+function ligarDicaDados(raiz) {
+  const cx = raiz.querySelector(".dados-graf-caixa"); if (!cx) return;
+  const dica = cx.querySelector(".dados-dica");
+  const mostrar = (html, px, py) => {
+    dica.innerHTML = html; dica.classList.remove("oculto");
+    const c = cx.getBoundingClientRect();
+    dica.style.left = Math.min(c.width - dica.offsetWidth - 4, Math.max(0, px + 14)) + "px";
+    dica.style.top = Math.max(0, py - dica.offsetHeight - 10) + "px";
+  };
+  const svg = cx.querySelector(".dados-linha");
+  if (svg) {
+    const pts = JSON.parse(svg.dataset.pontos || "[]"), W = +svg.dataset.w, H = +svg.dataset.h, nome = svg.dataset.nome;
+    const guia = svg.querySelector(".fc-guia"), ponto = svg.querySelector(".fc-ponto");
+    svg.addEventListener("mousemove", e => {
+      const b = svg.getBoundingClientRect(), x = (e.clientX - b.left) * (W / b.width);
+      let k = 0; pts.forEach((p, i) => { if (Math.abs(p.x - x) < Math.abs(pts[k].x - x)) k = i; });
+      const p = pts[k]; if (!p) return;
+      guia.setAttribute("x1", p.x); guia.setAttribute("x2", p.x); ponto.setAttribute("cx", p.x); ponto.setAttribute("cy", p.y);
+      guia.classList.remove("oculto"); ponto.classList.remove("oculto");
+      const ob = cx.getBoundingClientRect();
+      mostrar(`<b>${escHTML(p.r)}</b><span>${escHTML(nome)}: <b>${escHTML(p.v)}</b></span>`, b.left - ob.left + p.x * b.width / W, b.top - ob.top + p.y * b.height / H);
+    });
+    svg.addEventListener("mouseleave", () => [guia, ponto, dica].forEach(el => el.classList.add("oculto")));
+    return;
+  }
+  $$("[data-dica]", cx).forEach(el => {
+    el.addEventListener("mousemove", e => { const c = cx.getBoundingClientRect(); mostrar(el.dataset.dica, e.clientX - c.left, e.clientY - c.top); });
+    el.addEventListener("mouseleave", () => dica.classList.add("oculto"));
+  });
 }
 /* ── Modelo do Assistente (admin): roteador do Unity Gateway × modelo direto ── */
 async function abaModelo(tok) {
@@ -1182,32 +1277,71 @@ function previsaoHTML(r, par) {
     <details class="fc-sql"><summary>SQL executado</summary><pre class="sql">${escHTML(r.sql || "")}</pre></details>`;
 }
 
+// nomes do dia a dia para o que o modelo usa (o nome técnico fica no "Detalhes técnicos")
+const FATORES_ML = {
+  af_estilo_id: "Estilo que o cliente costuma comprar", af_departamento: "Departamento preferido do cliente", af_tipo: "Tipo de produto que o cliente compra",
+  max_conf: "Comprado junto com algo que o cliente já tem", max_lift: "Força do “comprado junto”", sum_n: "Quantas vezes foi comprado junto",
+  n_bases: "Ligado a vários itens do cliente", score_regra: "Pontuação do “quem comprou também comprou”", svd_score: "Gosto parecido com outros clientes",
+  em_regras: "Aparece no “comprado junto”", em_svd: "Aparece no “gosto parecido”", em_estilo: "Mesmo estilo do cliente",
+  n_hist: "Quantas compras o cliente já fez", segmento: "Perfil do cliente", preco_ef: "Preço", desconto: "Desconto",
+  avaliacao: "Nota do produto", log_aval: "Número de avaliações", popularidade: "Popularidade", frete_gratis: "Frete grátis",
+};
+const ABORDAGEM_ML = a => /^popular/i.test(a) ? "Só os mais vendidos" : /^regras/i.test(a) ? "Quem comprou também comprou"
+  : /^svd/i.test(a) ? "Gosto parecido com outros clientes" : /^h[ií]brido/i.test(a) ? "Modelo do app (combina tudo)" : a;
+const pct = (v, c = 1) => (100 * (v || 0)).toLocaleString("pt-BR", { minimumFractionDigits: c, maximumFractionDigits: c }) + "%";
+
 function painelMLHTML(m) {
-  if (!m || !m.disponivel) return `<section class="painel"><h3>Modelo de recomendação (ML)</h3><p class="assoc-legenda">${escHTML((m && m.mensagem) || "Modelo ainda não treinado.")}</p></section>`;
-  const melhor = Math.max(...m.placar.map(p => p.hit_rate_10 || 0));
-  const linhas = m.placar.map(p => {
-    const top = (p.hit_rate_10 || 0) === melhor;
-    return `<tr class="${top ? "vencedor" : ""}"><td>${escHTML(p.abordagem)}</td>
-      <td><div class="barra-ml"><i style="width:${Math.round(100 * (p.hit_rate_10 || 0) / (melhor || 1))}%"></i><b>${(100 * (p.hit_rate_10 || 0)).toFixed(1)}%</b></div></td>
-      <td>${(p.ndcg_10 || 0).toFixed(3)}</td><td>${(100 * (p.precision_10 || 0)).toFixed(2)}%</td></tr>`;
-  }).join("");
-  const imp = (m.importancias || []).slice(0, 8);
+  if (!m || !m.disponivel) return `<section class="painel"><h3>Recomendações para você</h3><p class="assoc-legenda">${escHTML((m && m.mensagem) || "Modelo ainda não treinado.")}</p></section>`;
+  const placar = m.placar || [];
+  const app = placar.find(p => /^h[ií]brido/i.test(p.abordagem)) || placar[placar.length - 1] || {};
+  const pop = placar.find(p => /^popular/i.test(p.abordagem)) || placar[0] || {};
+  const melhor = Math.max(...placar.map(p => p.hit_rate_10 || 0), 0.0001);
+  const vezes = pop.hit_rate_10 ? (app.hit_rate_10 / pop.hit_rate_10) : 0;
+  const nClientes = (placar[0] || {}).n_clientes_teste;
+  const imp = (m.importancias || []).slice(0, 5);
   const maxImp = Math.max(...imp.map(i => i.importancia || 0), 0.0001);
-  const nClientes = (m.placar[0] || {}).n_clientes_teste;
-  const auc = (m.placar.find(p => p.auc_modelo) || {}).auc_modelo;
-  return `<section class="painel painel-ml"><h3>Modelo de recomendação (ML) · regras + SVD + Gradient Boosting</h3>
-    <p class="assoc-legenda">Avaliação temporal: o último pedido de ${nClientes ? numPT(nClientes) : "cada"} clientes foi separado como teste. Acerto = o cliente comprou algo do top 10 recomendado.${auc ? ` AUC do ranking: <b>${Number(auc).toFixed(3)}</b>.` : ""}</p>
-    <table class="tabela-ml"><thead><tr><th>Abordagem</th><th>Hit-rate@10</th><th>NDCG@10</th><th>Precision@10</th></tr></thead><tbody>${linhas}</tbody></table>
-    <div class="duas" style="margin-top:18px"><div><h4>O que o modelo mais usa</h4>${imp.map(i => `<div class="imp-ml"><span>${escHTML(i.feature)}</span><div class="barra-ml fina"><i style="width:${Math.max(3, Math.round(100 * i.importancia / maxImp))}%"></i></div></div>`).join("")}</div>
-      <div><h4>Rastreabilidade</h4><dl class="config">
-        <div><dt>Modelo no Unity Catalog</dt><dd>${escHTML(m.modelo_uc || "—")}</dd></div>
-        <div><dt>Experimento MLflow</dt><dd>${m.experimento_url ? `<a href="${escHTML(m.experimento_url)}" target="_blank" rel="noopener">${escHTML(m.experimento)}</a>` : "—"}</dd></div>
-        <div><dt>Modelo servido (Model Serving)</dt><dd>${m.endpoint ? `<span class="pontinho ${m.endpoint.pronto ? "ok" : "alerta"}"></span> <a href="${escHTML(m.endpoint.url || "#")}" target="_blank" rel="noopener"><code>${escHTML(m.endpoint.nome)}</code></a> · ${escHTML(m.endpoint.estado || "—")}${m.endpoint.modelo ? ` · ${escHTML(m.endpoint.modelo)}` : ""}` : "— (o App lê a tabela recomendacoes_personalizadas)"}</dd></div>
-        ${m.endpoint ? `<div><dt>Última recomendação veio de</dt><dd>${m.endpoint.ultima_origem === "endpoint" ? "endpoint (tempo real)" : m.endpoint.ultima_origem === "tabela" ? "tabela (reserva: endpoint frio ou indisponível)" : "—"}</dd></div>` : ""}
-        <div><dt>Onde aparece</dt><dd>Fileira “Recomendado para você” e ferramenta MCP <code>recomendar_para_cliente</code></dd></div></dl></div></div>
+  const auc = (placar.find(p => p.auc_modelo) || {}).auc_modelo;
+  const ep = m.endpoint;
+  return `<section class="painel op-ml">
+    <div class="op-ml-topo">
+      <div><h3>Recomendações para você</h3>
+        <p class="assoc-legenda">Modelo de machine learning que escolhe 10 produtos para cada cliente (fileira <i>Recomendado para você</i> e o Assistente).</p></div>
+      ${ep ? `<span class="op-selo ${ep.pronto ? "ok" : "alerta"}">${ep.pronto ? "No ar" : "Ligando"}</span>` : ""}
+    </div>
+    <div class="op-destaque"><b>${pct(app.hit_rate_10)}</b>
+      <span>dos clientes compraram pelo menos um dos 10 produtos sugeridos${vezes > 1.05 ? ` · <b>${vezes.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}×</b> melhor que sugerir só os mais vendidos` : ""}</span></div>
+    <div class="op-cols">
+      <div><h4>Comparado com outras formas de recomendar</h4>
+        ${placar.map(p => `<div class="op-barra ${p === app ? "sel" : ""}"><span>${escHTML(ABORDAGEM_ML(p.abordagem))}</span>
+          <div class="op-trilho"><i style="width:${Math.round(100 * (p.hit_rate_10 || 0) / melhor)}%"></i></div><b>${pct(p.hit_rate_10)}</b></div>`).join("")}
+        <p class="assoc-legenda op-nota">Teste: escondemos a última compra de ${nClientes ? numPT(nClientes) : "cada"} clientes e vimos se ela estava entre as 10 sugestões.</p></div>
+      <div><h4>O que mais pesa na escolha</h4>
+        ${imp.map(i => `<div class="op-barra fina"><span>${escHTML(FATORES_ML[i.feature] || i.feature)}</span>
+          <div class="op-trilho"><i style="width:${Math.max(4, Math.round(100 * i.importancia / maxImp))}%"></i></div></div>`).join("")}</div>
+    </div>
+    <details class="op-tec"><summary>Detalhes técnicos</summary>
+      <table class="tabela-ml"><thead><tr><th>Abordagem</th><th>Hit-rate@10</th><th>NDCG@10</th><th>Precision@10</th></tr></thead><tbody>
+        ${placar.map(p => `<tr><td>${escHTML(p.abordagem)}</td><td>${pct(p.hit_rate_10)}</td><td>${(p.ndcg_10 || 0).toFixed(3)}</td><td>${pct(p.precision_10, 2)}</td></tr>`).join("")}</tbody></table>
+      <dl class="op-lista">
+        ${auc ? `<div><dt>AUC do ranking</dt><dd>${Number(auc).toFixed(3)}</dd></div>` : ""}
+        <div><dt>Modelo no Unity Catalog</dt><dd><code>${escHTML(m.modelo_uc || "—")}</code></dd></div>
+        <div><dt>Experimento MLflow</dt><dd>${m.experimento_url ? `<a href="${escHTML(m.experimento_url)}" target="_blank" rel="noopener">abrir ↗</a>` : "—"}</dd></div>
+        <div><dt>Model Serving</dt><dd>${ep ? `<a href="${escHTML(ep.url || "#")}" target="_blank" rel="noopener"><code>${escHTML(ep.nome)}</code></a> · ${escHTML(ep.estado || "—")}` : "sem endpoint: o App lê a tabela <code>recomendacoes_personalizadas</code>"}</dd></div>
+        ${ep ? `<div><dt>Última recomendação veio de</dt><dd>${ep.ultima_origem === "endpoint" ? "endpoint (tempo real)" : ep.ultima_origem === "tabela" ? "tabela (reserva)" : "ainda nenhuma"}</dd></div>` : ""}
+        <div><dt>Ferramenta MCP</dt><dd><code>recomendar_para_cliente</code></dd></div>
+        <div><dt>Fatores (nome técnico)</dt><dd>${imp.map(i => `<code>${escHTML(i.feature)}</code>`).join(", ")}</dd></div>
+      </dl></details>
   </section>`;
 }
 
+const NOME_INDICE = n => /produtos/.test(n) ? ["Busca de produtos", "o que o cliente digita na busca e o que o Assistente encontra", "produtos"]
+  : /ajuda/.test(n) ? ["Central de ajuda", "respostas do Assistente de pós-venda (trocas, prazos, garantia)", "trechos"] : [n, "", "itens"];
+const ACOES_PAINEL = [
+  ["sync/produtos", "Atualizar a busca de produtos", "Depois de cadastrar ou editar produtos no Estúdio."],
+  ["sync/ajuda", "Atualizar a central de ajuda", "Depois de mudar artigos na aba Central de ajuda."],
+  ["recalcular", "Recalcular “quem comprou também comprou”", "Inclui as compras feitas no app desde a instalação."],
+  ["recarregar", "Recarregar o catálogo do app", "Mostra na loja produtos alterados direto nas tabelas."],
+];
 async function abaPainel(tok) {
   aba(tok, carregandoHTML());
   const [s, ml] = await Promise.all([api("/api/estudio/status"), api("/api/estudio/ml").catch(() => null)]);
@@ -1215,23 +1349,36 @@ async function abaPainel(tok) {
   const c = s.contagens || s.contadores || {};
   const kpi = (n, v) => `<div class="kpi"><small>${n}</small><b>${v == null ? "—" : numPT(v)}</b></div>`;
   const indices = s.indices || [], config = s.config || {};
-  aba(tok, `<div class="kpis">${kpi("Produtos", c.produtos)}${kpi("Do Estúdio", c.produtos_estudio ?? c.produtos_do_estudio)}${kpi("Clientes", c.clientes)}
-      ${kpi("Pedidos", c.pedidos)}${kpi("Regras de associação", c.regras ?? c.associacoes)}${kpi("Trechos de ajuda", c.chunks)}</div>
-    <div class="duas">
-      <section class="painel"><h3>Índices de busca (Vector Search)</h3>
-        ${indices.length ? indices.map(i => `<div class="idx"><span class="pontinho ${i.pronto ? "ok" : "alerta"}"></span><code>${escHTML(String(i.nome || "").split(".").pop())}</code>
-          <span>${i.linhas != null ? numPT(i.linhas) + " linhas" : ""}</span><small>${escHTML(i.mensagem || "")}</small></div>`).join("") : `<p class="assoc-legenda">Sem informações de índice.</p>`}
-        <div class="botoes"><button class="btn btn-borda" data-acao="sync/produtos">Sincronizar catálogo</button><button class="btn btn-borda" data-acao="sync/ajuda">Sincronizar ajuda</button></div>
+  const ep = ml && ml.endpoint;
+  const itens = [
+    ...indices.map(i => { const [nome, desc, un] = NOME_INDICE(String(i.nome || "").split(".").pop());
+      return { ok: i.pronto, nome, desc, info: i.linhas != null ? `${numPT(i.linhas)} ${un}` : "", estado: i.pronto ? "Pronta" : "Atualizando" }; }),
+    ...(ml && ml.disponivel ? [{ ok: !ep || ep.pronto, nome: "Recomendações personalizadas", desc: "10 sugestões por cliente, feitas pelo modelo de ML",
+      info: "", estado: !ep ? "Pronta" : ep.pronto ? "No ar" : "Ligando" }] : []),
+  ];
+  aba(tok, `<div class="kpis">${kpi("Produtos", c.produtos)}${kpi("Cadastrados no Estúdio", c.produtos_estudio ?? c.produtos_do_estudio)}${kpi("Clientes", c.clientes)}
+      ${kpi("Pedidos", c.pedidos)}${kpi("Pares “comprados juntos”", c.regras ?? c.associacoes)}${kpi("Trechos de ajuda", c.chunks)}</div>
+    <div class="duas op-duas">
+      <section class="painel"><h3>Como está a loja</h3>
+        <ul class="op-status">${itens.map(x => `<li><span class="pontinho ${x.ok ? "ok" : "alerta"}"></span>
+          <div><b>${escHTML(x.nome)}</b><small>${escHTML(x.desc)}</small></div>
+          <span class="op-info">${escHTML(x.info)}</span><span class="op-selo ${x.ok ? "ok" : "alerta"}">${x.estado}</span></li>`).join("")
+          || `<li><small>Sem informações.</small></li>`}</ul>
       </section>
-      <section class="painel"><h3>Recomendações e cache</h3>
-        <p class="assoc-legenda">Recalcula <code>quem_comprou_tambem_comprou</code>, incluindo as compras feitas no app, e recarrega o cache do catálogo.</p>
-        <div class="botoes"><button class="btn btn-lava" data-acao="recalcular">Recalcular associações</button><button class="btn btn-borda" data-acao="recarregar">Recarregar cache</button></div>
+      <section class="painel"><h3>Manutenção</h3>
+        <ul class="op-acoes">${ACOES_PAINEL.map(([k, n, d]) => `<li><div><b>${n}</b><small>${d}</small></div>
+          <button class="btn btn-borda" data-acao="${k}">Executar</button></li>`).join("")}</ul>
       </section></div>
     ${painelMLHTML(ml)}
-    <section class="painel"><h3>Configuração</h3><dl class="config">${Object.entries(config).map(([k, v]) => `<div><dt>${escHTML(k)}</dt><dd>${escHTML(v)}</dd></div>`).join("") || `<p class="assoc-legenda">—</p>`}</dl></section>`);
+    <details class="painel op-tec op-config"><summary>Configuração do App</summary><dl class="op-lista">${Object.entries(config).map(([k, v]) => `<div><dt>${escHTML(k)}</dt><dd><code>${escHTML(v)}</code></dd></div>`).join("") || "—"}
+      ${indices.map(i => `<div><dt>Vector Search</dt><dd><code>${escHTML(i.nome || "")}</code> · ${escHTML(i.mensagem || "")}</dd></div>`).join("")}</dl></details>`);
+  const feito = (k, r) => k.startsWith("sync/") ? "A atualização começou; leva cerca de 1 minuto."
+    : k === "recalcular" ? `${numPT(r.regras || 0)} pares recalculados em ${String(r.segundos ?? "").replace(".", ",")} s.`
+    : k === "recarregar" ? `${numPT(r.produtos || 0)} produtos no catálogo.` : "";
   $$("[data-acao]", $("#aba")).forEach(b => b.onclick = async () => {
-    const txt = b.innerHTML; b.disabled = true; b.innerHTML = `<span class="spin"></span> processando…`;
-    try { const r = await api("/api/estudio/" + b.dataset.acao, { method: "POST" }); toast(`<div class="toast-txt"><b>Concluído</b><span>${escHTML(JSON.stringify(r)).slice(0, 180)}</span></div>`); }
+    const txt = b.innerHTML; b.disabled = true; b.innerHTML = `<span class="spin"></span>`;
+    try { const r = await api("/api/estudio/" + b.dataset.acao, { method: "POST" });
+          toast(`<div class="toast-txt"><b>Feito</b><span>${escHTML(feito(b.dataset.acao, r || {}))}</span></div>`, 3500); }
     catch (e) { toastErro(e); }
     b.disabled = false; b.innerHTML = txt;
   });

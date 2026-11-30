@@ -1,7 +1,9 @@
 # 🔎 MCP "Detetive de Produtos"
 
-Servidor **MCP (Model Context Protocol)** de **busca visual**: a partir da foto de um produto (um tênis, uma
-poltrona, um headset...), ele identifica o que é (tipo, cor, material, estilo) e encontra os produtos parecidos da loja.
+Servidor **MCP (Model Context Protocol)** de **busca visual e por descrição**: a partir da foto de um produto (um tênis,
+uma poltrona, um headset...), de uma descrição em texto (*"tênis azul leve pra correr, até R$ 400"*) ou dos dois juntos
+(*"igual a este, mas em preto"*), ele monta o laudo (tipo, cor, material, estilo, preço máximo) e encontra os produtos
+parecidos da loja.
 
 - **Nome:** `brickstore-detetive-de-produtos`
 - **Endpoint:** `https://<url-do-app>/mcp` (transporte *Streamable HTTP*, modo *stateless*, respostas JSON)
@@ -10,24 +12,31 @@ poltrona, um headset...), ele identifica o que é (tipo, cor, material, estilo) 
   - dentro do App da loja, em `/mcp`, usado pelo Assistente.
 - **Código:** [`app/backend/mcp_detetive.py`](../app/backend/mcp_detetive.py), com o SDK oficial `mcp` 2.x (`MCPServer`)
 
-## Como a busca visual funciona
+## Como a busca funciona
 
 ```
-foto do produto (Volume / data URI / base64)
-   │  normalização (JPEG ≤ 1024 px)
-   ▼
-Llama 4 Maverick (visão) ── identifica o produto em destaque
-   │
-   ▼
+foto do produto (Volume / data URI / base64)          descrição em texto ("tênis azul leve pra correr, até R$ 400")
+   │  normalização (JPEG ≤ 1024 px)                       │
+   ▼                                                      ▼
+Llama 4 Maverick (visão) ── produto em destaque       LLM (texto) ── entende o pedido
+   │  + texto do cliente, se houver (o texto PREVALECE)   │
+   └──────────────────────────┬───────────────────────────┘
+                              ▼   ETAPA 1: o mesmo laudo nos dois caminhos
 LAUDO (JSON): tipo · descricao · cor · cores_hex[] · material · estilo_provavel · atributos[]
-              produto_reconhecido · veredito · consulta_busca
+              produto_reconhecido · preco_max · veredito · consulta_busca
    │  "descrição + tipo + cor + material + estilo"
    ▼
-Vector Search (produtos_index, filtro por tipo) → reranking (+ mesmo estilo, + cor parecida)
+Vector Search (produtos_index, filtro por tipo) → filtro de preço (preco_max) → reranking (+ mesmo estilo, + cor parecida)
    │
    ▼
 produtos[{..., compatibilidade, pistas[]}]   (os parecidos do catálogo)
 ```
+
+Por que a etapa 1 também no texto: o texto do cliente poderia ir direto ao Vector Search (é o que `buscar_produtos`
+faz), mas montar o laudo antes permite **filtrar pelo tipo** (só tênis, e não uma camiseta azul de corrida), transformar
+*"até R$ 400"* em **filtro de preço** de verdade, mostrar o laudo na tela e **combinar foto + texto**. Se não houver
+nenhum produto com tudo o que foi pedido, aparecem os mais próximos, e a pista diz o que difere (ex.: *Outra cor: Preto*).
+Texto digitado no App passa pela máscara de CPF/cartão/telefone antes de ir ao modelo.
 
 Toda imagem enviada pelo App fica arquivada em `/Volumes/<catalog>/<schema>/midia/imagens_busca/` (governança do Unity Catalog).
 
@@ -35,7 +44,8 @@ Toda imagem enviada pelo App fica arquivada em `/Volumes/<catalog>/<schema>/midi
 
 | Ferramenta | Parâmetros | Retorno |
 |------------|------------|---------|
-| `investigar_imagem` | `imagem: str`, `quantidade: int = 6` | `{laudo, produtos[]}` (busca visual) |
+| `investigar_imagem` | `imagem: str`, `quantidade: int = 6`, `pedido: str \| None` (texto junto com a foto; prevalece) | `{laudo, produtos[]}` (busca visual) |
+| `investigar_descricao` | `descricao: str`, `quantidade: int = 6` | `{laudo, produtos[]}` (busca por descrição, mesmo laudo da foto) |
 | `analisar_imagem` | `imagem: str` | laudo do produto da foto (sem buscar no catálogo) |
 | `buscar_produtos` | `consulta: str`, `departamento: str \| None`, `preco_max: float \| None`, `quantidade: int = 8` | `{consulta, produtos[]}` |
 | `quem_comprou_tambem_comprou` | `produto: str` (nome ou produto_id), `quantidade: int = 8` | `{produto_base, produtos[{..., confianca, lift, leitura}]}` |
@@ -52,7 +62,8 @@ o protocolo MCP de verdade, sem rede.
 ### 2. AI Playground
 **Playground** → modelo com tools (ex.: GPT OSS 120B ou Llama 4 Maverick) → **Tools → + Add tool → MCP servers →
 Databricks Apps → `mcp-detetive-produtos`**. Prompts de exemplo: *"tem na BrickStore algo parecido com o produto da
-foto /Volumes/brickstore/varejo/midia/exemplos/tenis_corrida_azul.jpg?"* (foto de exemplo copiada pela etapa 02) e *"Busque uma luminária de piso até R$ 400 e diga
+foto /Volumes/brickstore/varejo/midia/exemplos/tenis_corrida_azul.jpg?"* (foto de exemplo copiada pela etapa 02),
+*"use o Detetive para achar um tênis de corrida azul até R$ 400"* (`investigar_descricao`) e *"Busque uma luminária de piso até R$ 400 e diga
 o que costuma ser comprado junto."* Combine com os MCPs gerenciados do
 Unity Gateway, por exemplo `system.ai.google_calendar` (*"ache uma luminária para minha sala escandinava e
 agende a entrega para sábado"*) ou `system.ai.gmail` (*"rascunhe um e-mail com o kit compre junto do sofá"*).
