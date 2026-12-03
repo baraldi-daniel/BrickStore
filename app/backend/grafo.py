@@ -91,6 +91,7 @@ class Estado(TypedDict, total=False):
     # saída
     resposta: str
     bloqueado: bool
+    politica: dict                        # service policy do Unity Gateway que bloqueou (nome, motivo)
 
 
 def _ultima(estado: Estado) -> str:
@@ -163,6 +164,20 @@ def guardrail_jailbreak(estado: Estado) -> dict:
             "eventos": [_evento(estado, "entrada", v["categoria"], "bloqueado", v["motivo"], texto)]}
 
 
+RX_TROCA = re.compile(r"\btroc(a|ar|o|ada)\b|devolu[çc][ãa]o|devolver", re.I)
+RX_PROTOCOLO = re.compile(r"\bSAC\d{6,}\b")
+
+
+def _troca_em_andamento(estado: Estado) -> bool:
+    """As últimas mensagens falam de troca/devolução e nenhum protocolo foi aberto ainda (o cliente está escolhendo)."""
+    recentes = (estado.get("mensagens") or [])[-7:-1]
+    if not RX_TROCA.search(" ".join(str(m.get("content") or "") for m in recentes)):
+        return False
+    ultima = next((str(m.get("content") or "") for m in reversed(recentes) if m.get("role") == "assistant"), "")
+    # concluída = a última resposta trouxe o protocolo e não deixou pergunta no ar; senão o cliente ainda está escolhendo
+    return not (RX_PROTOCOLO.search(ultima) and "?" not in ultima[-300:])
+
+
 async def guardrail_juiz(estado: Estado) -> dict:
     texto = _ultima(estado)
     if estado.get("imagem"):  # foto de produto: vai direto para a busca visual do Detetive (Vendas)
@@ -172,6 +187,10 @@ async def guardrail_juiz(estado: Estado) -> dict:
         historico = ("(conversas anteriores, da memória)\n" + "\n".join(f"{m['papel']}: {str(m['conteudo'])[:160]}"
                                                                      for m in estado["memoria"][-4:]) + "\n(conversa atual)\n" + historico)
     v = await asyncio.to_thread(G.julgar, texto, historico)
+    if (v["permitido"] and v["agente"] == "vendas" and _troca_em_andamento(estado)
+            and not RX_PEDIDO_SACOLA.search(texto.split("\n\n[")[0])):
+        # "qual cor tem?", "pode ser a laranja" no meio de uma troca: continua no Pós-venda (abre a solicitação, não vende)
+        v = {**v, "agente": "pos_venda", "motivo": (v.get("motivo") or "") + " · troca em andamento"}
     saida = {"permitido": v["permitido"], "categoria": v["categoria"], "agente": v["agente"], "motivo": v.get("motivo", ""),
              "trilha": ["guardrail_juiz"]}
     if not v["permitido"]:
@@ -293,8 +312,10 @@ def _no_agente(agente: str):
             return {"resposta": "Fiz várias consultas mas não consegui fechar a resposta. Pode reformular?",
                     "pendentes": [], "msgs": msgs, "trilha": [agente]}
         tools = _ferramentas_do(agente, config)
-        nomes = {t["function"]["name"] for t in tools}
         ultima = _ultima(estado)
+        if _troca_em_andamento(estado) and not RX_PEDIDO_SACOLA.search(ultima.split("\n\n[")[0]):
+            tools = [t for t in tools if t["function"]["name"] != "adicionar_a_sacola"]   # troca não vai para a sacola
+        nomes = {t["function"]["name"] for t in tools}
         # 1ª rodada: obriga o uso de ferramenta (dados reais, nada inventado), exceto saudações curtas
         sobre_conversa = bool(RX_SOBRE_CONVERSA.search(ultima.split("\n\n[")[0]))
         forcar = rodada == 0 and bool(tools) and len(ultima.strip()) > 12 and not sobre_conversa
@@ -319,10 +340,20 @@ def _no_agente(agente: str):
         politica = getattr(resp, "databricks_service_policy", None) or (getattr(resp, "model_extra", None) or {}).get(
             "databricks_service_policy")
         if politica:
-            motivo = (politica.get("reason") if isinstance(politica, dict) else str(politica)) or "service policy do Unity Gateway"
-            return {"resposta": msg.content or f"Não posso seguir com esse pedido ({motivo}).", "pendentes": [], "msgs": msgs,
-                    "modelos": modelos, "rodada": rodada + 1, "agente": agente, "trilha": [agente], "bloqueado": True,
-                    "eventos": [_evento(estado, "gateway", "unity_gateway", "bloqueado", str(motivo)[:200], _ultima(estado))]}
+            info = politica if isinstance(politica, dict) else {}
+            nome = info.get("name") or info.get("policy_name") or info.get("policy")
+            if not nome and (m := re.search(r"'([^']+)' service policy", msg.content or "")):
+                nome = m.group(1)
+            motivo = str(info.get("reason") or info.get("message") or (politica if not info else "") or "").strip()
+            # o Gateway responde em inglês ("This request was blocked by..."): a loja responde em português, e a tela mostra
+            # o cartão com o nome da policy; o "modelo" nesse caso é o próprio model service, então não entra nos selos
+            texto = ("Não posso ajudar com esse pedido: ele vai contra uma política da loja. Posso buscar produtos, ver seus "
+                     "pedidos ou tirar dúvidas sobre trocas e entregas.")
+            return {"resposta": texto, "pendentes": [], "msgs": msgs, "modelos": list(estado.get("modelos") or []),
+                    "rodada": rodada + 1, "agente": agente, "trilha": [agente], "bloqueado": True,
+                    "politica": {"nome": nome, "motivo": motivo[:300] or None, "original": (msg.content or "")[:300]},
+                    "eventos": [_evento(estado, "gateway", "unity_gateway", "bloqueado",
+                                        f"{nome or 'service policy'}: {motivo or (msg.content or '')}"[:200], _ultima(estado))]}
         chamadas = [{"id": tc.id, "nome": tc.function.name, "argumentos": tc.function.arguments} for tc in (msg.tool_calls or [])]
         if not chamadas and (rec := _tool_call_em_texto(msg.content, nomes)):
             chamadas = [{"id": f"call_{uuid.uuid4().hex[:8]}", "nome": rec[0], "argumentos": json.dumps(rec[1])}]
@@ -346,7 +377,7 @@ def rota_volta(estado: Estado) -> str:
 
 
 # ───────────────────────────── 🛡️ guardrail de ferramentas + execução ─────────────────────────────
-COM_CLIENTE = {"pedidos_do_cliente", "abrir_solicitacao", "recomendar_para_cliente", "agendar_entrega"}
+COM_CLIENTE = {"pedidos_do_cliente", "abrir_solicitacao", "atualizar_solicitacao", "recomendar_para_cliente", "agendar_entrega"}
 
 
 def guardrail_ferramentas(estado: Estado) -> dict:
@@ -666,6 +697,7 @@ async def executar(mensagens: list[dict], imagem: str | None, cliente_id: str | 
     return {"resposta": final.get("resposta") or "(sem resposta)", "ferramentas": final.get("usadas") or [],
             "produtos": _ordenar_produtos(final.get("produtos") or {}, final.get("resposta") or "")[:12], "laudo": final.get("laudo"),
             "genie": final.get("genie"), "modelos": final.get("modelos") or [], "bloqueado": bool(final.get("bloqueado")),
+            "politica": final.get("politica"),
             "agente": {"id": agente, **G.AGENTES[agente]}, "guardrail": final.get("eventos") or [],
             "trilha": final.get("trilha") or [], "passos": final.get("passos") or [],
             "agenda": final.get("agenda"), "memoria": final.get("memoria_info") or {}, "sacola": final.get("sacola") or [],

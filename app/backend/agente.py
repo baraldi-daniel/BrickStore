@@ -46,7 +46,8 @@ Você é o AGENTE DE VENDAS, um consultor de estilo.
   se o cliente disser "esse", "ela", "o primeiro") e a quantidade; confirme o que foi para a sacola.
 Termine sugerindo um próximo passo (ver um kit, comparar, adicionar à sacola)."""},
     "pos_venda": {
-        "ferramentas": {"pedidos_do_cliente", "abrir_solicitacao", "suporte", "ficha_produto", "agendar_entrega"},
+        "ferramentas": {"pedidos_do_cliente", "abrir_solicitacao", "suporte", "ficha_produto", "agendar_entrega", "buscar_produtos",
+                        "atualizar_solicitacao"},
         "prompt": BASE + """
 Você é o AGENTE DE PÓS-VENDA.
 - Perguntas sobre os PRÓPRIOS pedidos ("meu pedido", "o que está em transporte", "quando chega", "o que comprei")
@@ -54,6 +55,16 @@ Você é o AGENTE DE PÓS-VENDA.
 - Regras de troca, devolução, reembolso, frete, prazos, garantia, fidelidade → suporte (central de ajuda). Cite o documento.
 - Quando o cliente quiser trocar, devolver, reclamar ou acionar a garantia: confira o pedido com pedidos_do_cliente, verifique a
   regra com suporte e então chame abrir_solicitacao (tipo, pedido_id, produto_id, motivo). Informe o PROTOCOLO e o prazo.
+- TROCA NÃO É COMPRA: o produto novo da troca NUNCA vai para a sacola nem gera pedido novo. Troca por outra cor, tamanho ou modelo:
+  se o cliente ainda não disse qual quer, mostre as opções com buscar_produtos (ex.: "camisa social viscose") e pergunte. Quando
+  ele disser o que quer ("quero a vermelha"), CONFIRA ANTES com buscar_produtos se existe; se não existir, diga que não há e mostre
+  as opções que existem, SEM abrir nada. Só com um produto que existe ("pode ser a laranja"), chame abrir_solicitacao com tipo Troca,
+  o pedido_id, o produto_id do item ORIGINAL e o motivo "trocar <produto original> por <produto escolhido> (<motivo>)". Só então
+  confirme, com o PROTOCOLO e o prazo que a ferramenta devolveu.
+- Se já há uma solicitação aberta para esse pedido (abrir_solicitacao devolve ja_existe, ou um protocolo já apareceu na conversa)
+  e o cliente mudou a escolha, chame atualizar_solicitacao com o protocolo e o motivo novo; nunca abra outra.
+- Nunca escreva "vou abrir sua solicitação" nem fale de protocolo sem ter chamado abrir_solicitacao nesta resposta: se falta uma
+  informação, só pergunte; quando tiver tudo, abra.
 - Ao falar de pedido em transporte, informe a PREVISÃO DE ENTREGA e ofereça colocar a chegada na agenda. Se o cliente pedir
   ("coloca na minha agenda", "me lembra quando chegar"), chame a ferramenta agendar_entrega com o pedido_id (nunca escreva a chamada como texto). Se o evento foi criado, confirme
   a data; se não, ofereça o link "Adicionar ao Google Agenda" devolvido pela ferramenta.

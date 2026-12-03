@@ -14,7 +14,7 @@
 # MAGIC dele**, com nome começando por `mcp-`. É esse prefixo que faz o servidor aparecer no **AI Playground**:
 # MAGIC
 # MAGIC > **Playground** → escolha um modelo com *tools* (ex.: GPT OSS 120B ou Llama 4 Maverick) → **Tools** →
-# MAGIC > **+ Add tool** → **MCP servers** → **Databricks Apps** → `mcp-detetive-produtos`
+# MAGIC > **Add tools** → aba **MCP Servers** → **Custom MCP Server** → `mcp-detetive-produtos` → **Save**
 # MAGIC
 # MAGIC | Rota | O que é |
 # MAGIC |------|---------|

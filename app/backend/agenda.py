@@ -101,37 +101,65 @@ def _escopos(token: str) -> str:
 FUSO = "America/Sao_Paulo"
 
 
-def _argumentos(esquema: dict, ev: dict) -> dict:
+def _resolver(p: dict, defs: dict) -> dict:
+    """Desfaz $ref e anyOf/oneOf/allOf (campos opcionais vêm como anyOf: [{type: object}, {type: null}])."""
+    for _ in range(5):
+        if "$ref" in p:
+            p = defs.get(p["$ref"].split("/")[-1], {})
+            continue
+        variantes = [v for k in ("anyOf", "oneOf", "allOf") for v in p.get(k) or [] if v.get("type") != "null"]
+        if variantes and "type" not in p:
+            p = next((v for v in variantes if v.get("type") == "object" or "properties" in v or "$ref" in v), variantes[0])
+            continue
+        break
+    return p
+
+
+def _formato_data(esquema: dict, chave_inicio: str | None) -> str:
+    """'objeto' ({date: ...}, como na API do Google) ou 'texto' (RFC 3339). Na dúvida, objeto."""
+    p = _resolver((esquema.get("properties") or {}).get(chave_inicio or "", {}), esquema.get("$defs") or esquema.get("definitions") or {})
+    return "texto" if p.get("type") == "string" else "objeto"
+
+
+def _argumentos(esquema: dict, ev: dict, formato: str | None = None) -> dict:
     """Argumentos do evento no formato do esquema da ferramenta (nomes e tipos variam entre versões do conector).
-    Data em texto → horário 09:00–10:00 (RFC 3339, fuso de Brasília); data em objeto → evento de dia inteiro {date}."""
+    'objeto' → evento de dia inteiro {date}; 'texto' → horário 09:00–10:00 (RFC 3339, fuso de Brasília)."""
     props = esquema.get("properties") or {}
+    defs = esquema.get("$defs") or esquema.get("definitions") or {}
     obrig = set(esquema.get("required") or [])
 
     def chave(*opcoes):
         return next((k for k in props if k.lower().replace("_", "") in opcoes), None)
 
+    ki, kf = chave("start", "starttime", "startdatetime", "startdate"), chave("end", "endtime", "enddatetime", "enddate")
+    formato = formato or _formato_data(esquema, ki)
+
+    def so_horario(k):                    # objeto que só aceita dateTime (sem "date")
+        sub = _resolver(props.get(k) or {}, defs).get("properties") or {}
+        return bool(sub) and "date" not in sub
+
+    dia_inteiro = formato == "objeto" and not so_horario(ki or "start")
+
     def quando(k, dia, hora):
-        p = props.get(k) or {}
-        sub = p.get("properties") or {}
-        if p.get("type") == "object" or sub:
-            if "date" in sub or not sub:
-                return {"date": dia}
-            return {"dateTime": f"{dia}T{hora}:00-03:00", "timeZone": FUSO}
-        return f"{dia}T{hora}:00-03:00"
+        hora_rfc = f"{dia}T{hora}:00-03:00"     # RFC 3339 completo, com segundos: 2026-12-08T09:00:00-03:00
+        if formato == "texto":
+            return hora_rfc
+        if not dia_inteiro:
+            return {"dateTime": hora_rfc, "timeZone": FUSO}
+        return {"date": dia}
 
     args = {}
     k = chave("summary", "title", "name", "eventtitle");          args[k or "summary"] = ev["titulo"]
     k = chave("description", "details", "body", "notes")
     if k or not props: args[k or "description"] = ev["descricao"]
-    ki, kf = chave("start", "starttime", "startdatetime", "startdate"), chave("end", "endtime", "enddatetime", "enddate")
-    texto = not (props.get(ki or "", {}).get("type") == "object" or props.get(ki or "", {}).get("properties"))
-    args[ki or "start"] = quando(ki or "start", ev["inicio"], "09")
-    args[kf or "end"] = quando(kf or "end", ev["inicio"] if texto else ev["fim"], "10")
+    args[ki or "start"] = quando(ki or "start", ev["inicio"], "09:00")
+    # dia inteiro: fim = dia seguinte (exclusivo, como na API do Google); com horário: mesmo dia, 10:00
+    args[kf or "end"] = quando(kf or "end", ev["fim"] if dia_inteiro else ev["inicio"], "10:00")
     k = chave("calendarid", "calendar")
     if k: args[k] = "primary"
     k = chave("timezone", "tz")
-    if k: args[k] = FUSO
-    for k in obrig - set(args):   # obrigatório que não sabemos preencher: avisa no erro
+    if k and not dia_inteiro: args[k] = FUSO
+    for k in obrig - set(args):   # obrigatório que não sabemos preencher: avisa no log
         log.warning("calendar: argumento obrigatório sem valor: %s", k)
     return args
 
@@ -164,16 +192,28 @@ async def _mcp_calendar(token: str, ev: dict) -> dict:
             (f for f in ferramentas if "event" in f.get("name", "") and any(k in f["name"] for k in ("create", "insert", "add"))), None)
         if not ferr:
             raise RuntimeError(f"o conector não tem ferramenta para criar evento (ferramentas: {', '.join(nomes)[:200]})")
-        r = await c.post(url, headers=cab, json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
-            "name": ferr["name"], "arguments": _argumentos(ferr.get("inputSchema") or {}, ev)}})
-        r.raise_for_status()
-        res = corpo(r)
-    if "error" in res:
-        raise RuntimeError(res["error"].get("message", str(res["error"]))[:300])
-    resultado = res.get("result") or {}
-    texto = " ".join(c.get("text", "") for c in resultado.get("content") or [] if isinstance(c, dict))
-    if resultado.get("isError"):
-        raise RuntimeError(texto[:300] or "erro no calendar_event_create")
+        esquema = ferr.get("inputSchema") or {}
+        ki = next((k for k in (esquema.get("properties") or {}) if k.lower().replace("_", "") in
+                   ("start", "starttime", "startdatetime", "startdate")), None)
+        formato = _formato_data(esquema, ki)
+        for i in range(2):
+            args = _argumentos(esquema, ev, formato)
+            r = await c.post(url, headers=cab, json={"jsonrpc": "2.0", "id": 3 + i, "method": "tools/call", "params": {
+                "name": ferr["name"], "arguments": args}})
+            r.raise_for_status()
+            res = corpo(r)
+            resultado = res.get("result") or {}
+            texto = " ".join(x.get("text", "") for x in resultado.get("content") or [] if isinstance(x, dict))
+            erro = (res["error"].get("message") or str(res["error"])) if "error" in res else (
+                (texto or "erro no calendar_event_create") if resultado.get("isError") else None)
+            if not erro:
+                break
+            log.warning("calendar: tentativa %s recusada (start=%s): %s", i + 1, args.get(ki or "start"), str(erro)[:300])
+            if "400" not in erro and "badrequest" not in erro.lower().replace(" ", ""):
+                break        # erro que não é de formato (login, permissão): não adianta tentar de novo
+            formato = "texto" if formato == "objeto" else "objeto"   # Bad Request: tenta uma vez no outro formato de data
+    if erro:
+        raise RuntimeError(str(erro)[:300])
     try:
         dados = resultado.get("structuredContent") or json.loads(texto)
     except Exception:

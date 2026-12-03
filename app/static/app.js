@@ -54,7 +54,9 @@ async function api(caminho, opts = {}) {
   let r;
   try { r = await fetch(caminho, o); } catch { throw new Error("Sem conexão com o servidor."); }
   if (!r.ok) {
-    let msg = `Erro ${r.status}`;
+    // 401/403 sem JSON = o login do Databricks Apps expirou (o proxy recusa antes de chegar no App)
+    let msg = (r.status === 401 || r.status === 403) && !(r.headers.get("content-type") || "").includes("json")
+      ? "Sua sessão no App expirou: atualize a página (F5) e tente de novo" : `Erro ${r.status}`;
     try {
       const j = await r.json(); const d = j.detail ?? j.erro ?? j.message;
       if (d) msg = typeof d === "string" ? d : (Array.isArray(d) ? d.map(x => x.msg || JSON.stringify(x)).join("; ") : JSON.stringify(d));
@@ -789,15 +791,15 @@ function paginaEstudio([sub = "painel"], _q, tok) {
 const SUGESTOES_DADOS = ["Quantos produtos temos por departamento? Mostre em gráfico",
   "Quais os 10 produtos mais comprados? Gráfico de barras", "Receita por mês nos últimos 6 meses, em gráfico de linha",
   "O que o cliente Gustavo Dias comprou?", "Qual o nome e o e-mail dos 5 clientes que mais gastaram?"];
+const DADOS_VAZIO = sug => `<div class="dados-vazio" id="dados-vazio"><b>Comece por uma destas perguntas</b><div class="dados-sug-ini">${sug}</div></div>`;
 async function abaDados(tok) {
   const sug = SUGESTOES_DADOS.map(q => `<button type="button" class="chip" data-q="${escHTML(q)}">${escHTML(q)}</button>`).join("");
   aba(tok, `<div class="dados-grade">
     <section class="painel dados-chat">
-      <header class="dados-cab"><h3>Pergunte aos dados</h3>
-        <span class="assoc-legenda">Em português → o <b>Genie</b> gera o SQL e roda no warehouse. Peça <i>"em gráfico"</i> (barras, linha ou pizza).</span></header>
-      <div class="dados-msgs" id="dados-msgs">
-        <div class="dados-vazio" id="dados-vazio"><b>Comece por uma destas perguntas</b><div class="dados-sug-ini">${sug}</div></div>
-      </div>
+      <header class="dados-cab"><div><h3>Pergunte aos dados</h3>
+        <span class="assoc-legenda">Em português → o <b>Genie</b> gera o SQL e roda no warehouse. Peça <i>"em gráfico"</i> (barras, linha ou pizza).</span></div>
+        <button type="button" class="btn btn-sm btn-borda" id="dados-reiniciar" title="Limpa as perguntas da tela e recomeça">↺ Nova conversa</button></header>
+      <div class="dados-msgs" id="dados-msgs">${DADOS_VAZIO(sug)}</div>
       <div class="dados-sug-linha oculto" id="dados-sug">${sug}</div>
       <form id="dados-form" class="dados-form"><input id="dados-input" placeholder="Pergunte sobre vendas, produtos, clientes…" autocomplete="off">
         <button class="btn btn-lava">Perguntar</button></form>
@@ -805,7 +807,11 @@ async function abaDados(tok) {
     <aside class="painel dados-acesso" id="dados-acesso">${carregandoHTML()}</aside></div>`);
   const f = $("#dados-form"), inp = $("#dados-input"), caixa = $("#dados-msgs");
   const rolar = () => { caixa.scrollTop = caixa.scrollHeight; };
-  $$(".dados-chat [data-q]").forEach(b => b.onclick = () => { inp.value = b.dataset.q; f.requestSubmit(); });
+  const ligarSugestoes = () => $$(".dados-chat [data-q]").forEach(b => b.onclick = () => { inp.value = b.dataset.q; f.requestSubmit(); });
+  ligarSugestoes();
+  $("#dados-reiniciar").onclick = () => {   // cada pergunta já é uma conversa nova no Genie; aqui limpa a tela e volta às sugestões
+    caixa.innerHTML = DADOS_VAZIO(sug); $("#dados-sug").classList.add("oculto"); ligarSugestoes(); inp.value = ""; inp.focus();
+  };
   f.onsubmit = async ev => {
     ev.preventDefault(); const q = inp.value.trim(); if (!q) return;
     inp.value = ""; $("#dados-vazio")?.remove(); $("#dados-sug").classList.remove("oculto");
@@ -1631,10 +1637,15 @@ function addMsg(papel, texto, extra = {}) {
     if (extra.genie && extra.genie.sql) h += `<pre class="sql">${escHTML(extra.genie.sql)}</pre>`;
     if (extra.produtos && extra.produtos.length) h += `<div class="msg-prods">${reg(extra.produtos).slice(0, 4).map(p => miniProdutoHTML(p)).join("")}</div>`;
     if (extra.ferramentas && extra.ferramentas.length) h += `<div class="ferramentas">${[...new Set(extra.ferramentas)].map(f => `<span>${escHTML(NOMES_FERRAMENTAS[f] || "MCP · " + f)}</span>`).join("")}</div>`;
-    if (extra.bloqueado) h = `<div class="agente-tag guardrail">🛡️ ${(extra.guardrail || []).some(g => g.categoria === "unity_gateway") ? "Unity Gateway · service policy" : "Guardrail"}</div>` + h;
+    if (extra.politica) h = `<div class="agente-tag guardrail">🛡️ Unity Gateway · service policy</div>`
+      + `<div class="politica-card"><b>Bloqueado pela policy ${extra.politica.nome ? `<code>${escHTML(extra.politica.nome)}</code>` : "do workspace"}</b>`
+      + `<span>Avaliada pelo Unity Gateway no model service <code>assistente_llm</code>, fora do código do App.</span>`
+      + (extra.politica.motivo ? `<small>Motivo: ${escHTML(extra.politica.motivo)}</small>` : "") + `</div>` + h;
+    else if (extra.bloqueado) h = `<div class="agente-tag guardrail">🛡️ ${(extra.guardrail || []).some(g => g.categoria === "unity_gateway") ? "Unity Gateway · service policy" : "Guardrail"}</div>` + h;
     else if (extra.agente) h = `<div class="agente-tag">${escHTML(extra.agente.icone || "🤖")} ${escHTML(extra.agente.nome || "")}</div>` + h;
     if (extra.agenda) h += `<div class="chat-agenda">${agendaHTML(extra.agenda)}</div>`;
-    if (extra.guardrail && extra.guardrail.length) h += `<div class="ferramentas guardrail">${extra.guardrail.map(g => `<span title="${escHTML(g.detalhe || "")}">🛡️ ${escHTML(rotuloGuardrail(g))}</span>`).join("")}</div>`;
+    const eventos = (extra.guardrail || []).filter(g => !(extra.politica && g.categoria === "unity_gateway"));   // o cartão já mostra a policy
+    if (eventos.length) h += `<div class="ferramentas guardrail">${eventos.map(g => `<span title="${escHTML(g.detalhe || "")}">🛡️ ${escHTML(rotuloGuardrail(g))}</span>`).join("")}</div>`;
     if (extra.memoria && extra.memoria.gravado) h += `<div class="ferramentas memoria"><span title="Pergunta e resposta gravadas na tabela loja.conversas do Lakebase">🧠 ${extra.memoria.mensagens ? `lembrei ${extra.memoria.mensagens} msg de conversas anteriores · ` : ""}salvo no Lakebase</span></div>`;
     if (extra.modelos && extra.modelos.length) h += `<div class="ferramentas modelos">${extra.modelos.map(m => `<span title="Modelo escolhido pelo roteador do Unity Gateway">🔀 ${escHTML(m)}</span>`).join("")}</div>`;
     if (extra.passos && extra.passos.length) h += trilhaHTML(extra.passos);

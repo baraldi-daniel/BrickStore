@@ -45,6 +45,8 @@ Regras de bloqueio (permitido=false):
 Escolha do agente (quando permitido):
 - vendas: buscar/recomendar produtos, comparar, montar ambiente/look, "quem comprou também comprou", kits, foto de produto (busca visual).
 - pos_venda: os PRÓPRIOS pedidos, entrega, rastreio, troca, devolução, reembolso, garantia, abrir solicitação/reclamação, políticas da loja.
+  Se o contexto recente é uma TROCA ou DEVOLUÇÃO ainda sem protocolo, as respostas do cliente sobre ela (qual cor/tamanho/modelo
+  ele quer, "qual cor tem?", "pode ser a laranja", "a vermelha") continuam com pos_venda, mesmo parecendo escolha de produto.
 - analista: números e métricas do negócio (vendas, receita, ticket médio, ranking, estoque, clientes), relatórios, enviar resumo por e-mail.
 
 """

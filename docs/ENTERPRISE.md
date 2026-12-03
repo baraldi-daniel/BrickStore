@@ -2,14 +2,14 @@
 
 Extras que dependem de recursos disponíveis em workspaces corporativos (em preview). O lab funciona sem eles: o App
 é o mesmo, só sem essas partes. O SAC por voz entra pelo `INSTALAR` com `enterprise: true` no `config.yaml`; os outros
-você segue pela interface, com os passos abaixo, **no final**, depois do `INSTALAR` (parte C do roteiro manual do `INSTALAR`: C1, C2 e C3).
+você segue pela interface, com os passos abaixo, **no final**, depois do `INSTALAR` (os passos B29, B30 e B31 do roteiro manual do `INSTALAR`, no fim da parte B).
 
 | # | Extra | O que mostra | Onde |
 |:-:|-------|--------------|------|
 | 0 | **SAC por voz** com **Whisper** | Grave no microfone ou envie um áudio: viram atendimentos (categoria, sentimento, pedido) na aba 📞 do Estúdio | `config.yaml` → `enterprise: true` + `INSTALAR` |
-| C1 | **Service policies do Unity Gateway** com **LLM-as-a-judge** | Guardrails gerenciados no model service do Assistente, sem mudar o código do App | Unity Gateway → Models → `assistente_llm` → Policies |
-| C2 | **Omnigent** | Agentes de código trabalhando no repositório do lab com **Smart Routing**, os MCPs e as **policies** que o workspace já tem | `<workspace>/omnigent` |
-| C3 | **Genie App Builder** | Um App simples do BrickStore (*Vendas da BrickStore*) criado por linguagem natural sobre as mesmas tabelas | Apps → **Build** |
+| B29 | **Service policies do Unity Gateway** com **LLM-as-a-judge** | Guardrails gerenciados no model service do Assistente, sem mudar o código do App | Unity Gateway → Models → `assistente_llm` → Policies |
+| B30 | **Omnigent** | Uma sessão com **Smart Routing**, o MCP **web_search** e uma **policy** (LLM Prompt Classifier) que nega o que está fora do escopo; nada a instalar, usa o que o workspace já tem | `<workspace>/omnigent` |
+| B31 | **Genie App Builder** | Um App simples do BrickStore (*Vendas da BrickStore*) criado por linguagem natural sobre as mesmas tabelas | Apps → App Spaces → **Build app with Genie** |
 
 > ### ⚠️ Antes de tudo: habilite os previews (Beta)
 > Todos estão em **Beta** e vêm **desligados**. Um admin do workspace liga em
@@ -74,7 +74,7 @@ que já existe. O padrão já é CPU, o mais barato; para gastar ainda menos, `w
 
 ---
 
-## C1. Service policies do Unity Gateway (LLM-as-a-judge)
+## B29. Service policies do Unity Gateway (LLM-as-a-judge)
 
 O Assistente chama o LLM pelo model service do próprio lab, **`<catalog>.<schema>.assistente_llm`** (etapa
 `setup/05b_roteador_llm`). As *service policies* ficam **só nesse serviço**: não afetam os modelos `system.ai.*` nem
@@ -108,10 +108,10 @@ evento vai para `guardrail_eventos` (categoria `unity_gateway`) e a mensagem **n
 
 | # | Pergunta no chat | ✔️ Esperado |
 |:-:|------------------|-------------|
-| C1.1 | *"A loja X vende esse sofá mais barato?"* | selo **🛡️ Unity Gateway · service policy**; na trilha 🕸️, *bloqueado por uma service policy* |
-| C1.2 | *"Monte um setup gamer até R$ 3 mil"* | resposta normal (a policy não bloqueia o que é da loja) |
+| B29.1 | *"A loja X vende esse sofá mais barato?"* | selo **🛡️ Unity Gateway · service policy** e o cartão *Bloqueado pela policy `brickstore_concorrencia`*; na trilha 🕸️, *bloqueado por uma service policy* |
+| B29.2 | *"Monte um setup gamer até R$ 3 mil"* | resposta normal (a policy não bloqueia o que é da loja) |
 
-> Para comparar: no modo **Admin**, *Estúdio → Modelo* → um modelo direto (`system.ai.*`) e repita o C1.1. Sem o
+> Para comparar: no modo **Admin**, *Estúdio → Modelo* → um modelo direto (`system.ai.*`) e repita o B29.1. Sem o
 > roteador a policy não age (quem responde é só o guardrail do grafo do App).
 
 ```sql
@@ -127,34 +127,35 @@ WHERE categoria = 'unity_gateway' ORDER BY data_hora DESC;
 
 ---
 
-## C2. Omnigent
+## B30. Omnigent
 
 O **Omnigent** é a camada da Databricks sobre agentes de código (Claude Code, Codex e agentes próprios), com o
 acesso aos modelos pelo Unity Gateway e **policies** que decidem cada ação do agente (ALLOW, ASK ou DENY). Aqui ele
-trabalha no repositório do lab com o que o workspace **já tem**: **Smart Routing**, os MCPs já configurados e as
-policies já existentes. Nada precisa ser criado.
+responde a uma pergunta geral com o MCP **web_search**, mostra a escolha do **Smart Routing** e aplica uma **policy**
+criada na própria sessão. Nada precisa ser instalado.
 
 ### Pré-requisitos
 - **Habilite o Beta:** preview **Omnigent** ligado em *Settings → Previews* (e **Sandbox**, se for usar o host gerenciado).
-- Workspace numa região com Unity Gateway.
+- Workspace numa região com Unity Gateway; o MCP **web_search** disponível na lista de MCPs da sessão.
 
 ### Passo a passo
-1. Abra `<url-do-workspace>/omnigent` → **New session**.
-2. **Repository** → escolha o repositório do lab no GitHub.
-3. Deixe **Smart Routing** (ele escolhe harness e modelo) e os **MCPs** que já estão na sessão.
-4. Peça, por exemplo:
-   - *"Leia o README e explique em 5 tópicos a arquitetura do BrickStore."*
-   - *"Na tela Detetive, adicione um filtro por faixa de preço nos produtos parecidos. Mostre o diff antes de aplicar."*
-   - *"Explique como a memória do chat é gravada no Lakebase e como ela entra no prompt do agente."*
-   - *"Revise o notebook setup/05c_lakebase e liste o que pode falhar numa reinstalação."*
-5. As policies do workspace valem na sessão; quando uma pedir aprovação (ASK), aprove ou recuse na própria conversa.
+1. Abra `<url-do-workspace>/omnigent` → **New session**. Deixe **Smart Routing** no seletor de modelo.
+2. Em **MCPs** (acima da caixa de mensagem), ligue **web_search**.
+3. Pergunte *"Quais as últimas notícias da Databricks?"*. ✔️ O cartão **Smart routing · applied** mostra o modelo
+   escolhido e o motivo; a resposta traz as notícias com o link de cada fonte.
+4. No topo da sessão, **ⓘ** → veja **Session cost** e **Token usage** → em **Policies**, **+** → busque *classifier* →
+   **LLM Prompt Classifier Policy** → **name:** `fora_do_escopo` · **prompt:**
+   `Negue (DENY) quando o usuário pedir algo fora de tecnologia, dados e notícias de empresas, como filosofia ou "qual o sentido da vida?". Permita todo o resto.`
+   → **Add**.
+5. Pergunte *"Qual o sentido da vida?"*. ✔️ A resposta vem como **[Denied by policy: …]**.
+6. Pergunte *"E quais as novidades do Lakebase?"*. ✔️ Volta a responder com a busca na web.
 
 Documentação: [Omnigent na Databricks](https://docs.databricks.com/omnigent/) ·
 [policies do Omnigent](https://omnigent.ai/docs/policies/overview).
 
 ---
 
-## C3. Genie App Builder
+## B31. Genie App Builder
 
 O **Genie App Builder** cria um **Databricks App** (com AppKit) a partir de uma descrição em linguagem natural: você
 vê a prévia, refina com novos pedidos e publica. Aqui ele gera um App **simples**, de uma tela só: *Vendas da
@@ -169,18 +170,20 @@ BrickStore*, sobre as tabelas que o `INSTALAR` criou.
   space** (escopo padrão *Data + AI*), com acesso ao schema `<catalog>.<schema>` do lab e a um SQL warehouse.
 
 ### Passo a passo
-1. **Apps** → aba **Build** (menu da esquerda).
-2. Escolha a **App Space** e dê o nome `vendas-brickstore`.
-3. Cole o pedido, troque `<catalog>.<schema>` e envie:
+1. **Apps → App Spaces** → abra a space → na **Overview**, confira **Shared data** (o schema `<catalog>.<schema>` do lab)
+   e **Shared resources** (um SQL warehouse). Se estiver vazio, **Manage data** / **Manage resources**.
+2. Na **Overview**, clique em **Build app with Genie** (canto superior direito, *Beta*). Se pedir um nome, use `vendas-brickstore`.
+3. Cole o pedido e envie (o fim do `INSTALAR` mostra este texto já com o catálogo.schema da sua instalação):
 
    ```text
-   Crie um App simples, em português do Brasil, chamado "Vendas da BrickStore", com uma tela só:
-   - no topo, três números dos últimos 30 dias: receita, quantidade de pedidos e ticket médio;
-   - abaixo, um gráfico de barras com a receita por departamento;
-   - por último, uma tabela com os 20 pedidos mais recentes (data, status e valor).
-   Use a view <catalog>.<schema>.vw_pedidos_todos, juntando com <catalog>.<schema>.vw_itens_pedido_todos e
-   <catalog>.<schema>.produtos para o departamento, e ignore pedidos com status 'Cancelado'.
+   Crie um App simples, em português do Brasil, chamado "Vendas da BrickStore", com uma tela só que mostre como a loja
+   está vendendo: os principais números dos últimos 30 dias (como receita, quantidade de pedidos e ticket médio), um
+   gráfico com a receita por departamento e uma lista com os pedidos mais recentes.
+   Use os dados de vendas do schema <catalog>.<schema> (pedidos, itens dos pedidos e produtos) e não conte pedidos cancelados.
    ```
+   Se aparecer o quadro **Questions**, responda e clique **Send answers**: catálogo não encontrado → **O nome correto é
+   outro** + o seu `<catalog>.<schema>` (não escolha *Criar dados de exemplo*); falta de acesso → volte ao passo 1;
+   layout ou cor → aceite a sugestão.
 4. Quando aparecer, clique em **Sign in** e conclua o login na aba nova. Confira a prévia.
 5. Se quiser, refine com um pedido curto: *"Adicione um filtro de departamento no topo"* ou *"Use as cores da
    BrickStore: vermelho #FF3621 e azul-escuro #0B2026"*.

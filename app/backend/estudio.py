@@ -63,7 +63,7 @@ def _normalizar(dados: dict) -> dict:
         elif k in INTS:
             out[k] = int(float(v))
         elif k in FLOATS:
-            out[k] = float(str(v).replace("R$", "").replace(".", "").replace(",", ".")) if isinstance(v, str) and "," in v else float(v)
+            out[k] = S.numero_br(v)
         elif k in BOOLS:
             out[k] = v if isinstance(v, bool) else str(v).lower() in ("true", "1", "sim", "on")
         else:

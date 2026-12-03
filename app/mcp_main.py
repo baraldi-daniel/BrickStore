@@ -2,7 +2,7 @@
 App PRÓPRIO do MCP "Detetive de Produtos" (Databricks App `mcp-detetive-produtos`).
 
 Mesmo servidor MCP que o App da loja monta em /mcp (backend/mcp_detetive.py), publicado sozinho para aparecer
-em **Playground → Tools → MCP servers → Databricks Apps** (o prefixo `mcp-` no nome do App deixa ele visível lá).
+em **Playground → Tools → Add tools → MCP Servers → Custom MCP Server** (o prefixo `mcp-` no nome do App deixa ele visível lá).
 
   /            → página explicando o servidor e listando as ferramentas
   /mcp         → servidor MCP (Streamable HTTP, stateless, respostas JSON)
@@ -62,8 +62,8 @@ code{{background:#f3f3f1;padding:2px 6px;border-radius:4px}} .box{{background:#f
 produto → produtos parecidos), busca no catálogo (Vector Search), aplica o "quem comprou também comprou", recomenda com o modelo de ML
 e consulta/abre solicitações de pós-venda. {status} ({len(CATALOGO.produtos)} produtos).</p>
 <div class="box"><b>Endpoint MCP:</b> <code>/mcp</code> (Streamable HTTP)<br>
-<b>Usar no Playground:</b> Playground → modelo com tools (ex.: GPT OSS 120B) → <i>Tools</i> → <i>+ Add tool</i> →
-<i>MCP servers</i> → <i>Databricks Apps</i> → <code>mcp-detetive-produtos</code>.</div>
+<b>Usar no Playground:</b> Playground → modelo com tools (ex.: GPT OSS 120B) → <i>Tools</i> → <i>Add tools</i> →
+aba <i>MCP Servers</i> → <i>Custom MCP Server</i> → <code>mcp-detetive-produtos</code> → <i>Save</i>.</div>
 <h3>Ferramentas ({len(ferramentas)})</h3><table>{linhas}</table>
 </body></html>"""
 

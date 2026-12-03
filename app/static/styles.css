@@ -1001,7 +1001,9 @@ body.admin .admin-toggle { opacity: 1; color: #FF5F46; }
 /* 📊 Dados como chat: caixa de altura fixa, rola por dentro, pergunta presa embaixo */
 .dados-grade { align-items: start; }
 .dados-chat { display: flex; flex-direction: column; height: calc(100vh - 250px); min-height: 520px; padding: 0 !important; overflow: hidden; }
-.dados-cab { padding: 16px 20px 10px; border-bottom: 1px solid var(--oat2); display: grid; gap: 2px; }
+.dados-cab { padding: 16px 20px 10px; border-bottom: 1px solid var(--oat2); display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.dados-cab > div { display: grid; gap: 2px; }
+.dados-cab .btn { flex: none; }
 .dados-cab h3 { margin: 0; }
 .dados-msgs { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; background: #FAF8F5; scroll-behavior: smooth; }
 .dados-vazio { margin: auto 0; display: grid; gap: 10px; color: var(--ink2); }
@@ -1076,3 +1078,8 @@ details.painel.op-config { padding-top: 14px; padding-bottom: 14px; }
 .abac-frase { font-size: 13.5px; margin: 0 0 8px; }
 .abac-cols { list-style: none; padding: 0; margin: 0 0 4px; display: grid; gap: 6px; }
 .abac-cols li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+/* bloqueio por service policy do Unity Gateway (chat) */
+.politica-card { display: grid; gap: 4px; margin: 2px 0 10px; padding: 10px 12px; border-radius: 10px; background: #fff4f2; box-shadow: inset 0 0 0 1px #ffd2ca; }
+.politica-card b { font-size: 13.5px; color: #a3240f; }
+.politica-card code { font-size: 12.5px; background: #ffe5df; padding: 1px 5px; border-radius: 5px; }
+.politica-card span, .politica-card small { font-size: 12.5px; color: var(--muted); line-height: 1.45; }

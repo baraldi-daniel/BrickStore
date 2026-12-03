@@ -302,7 +302,7 @@ O servidor MCP está publicado em **dois lugares**, com o mesmo código (`app/ba
 | **App próprio `mcp-detetive-produtos`** (etapa `setup/06b_app_mcp`) | `https://<url-do-mcp-detetive-produtos>/mcp` | Aparece no **AI Playground** e em qualquer cliente MCP. O prefixo `mcp-` no nome do App é o que deixa ele visível no Playground |
 | Dentro do App da loja | `https://<url-da-loja>/mcp` | Usado pelo Assistente da loja (cliente MCP em memória) |
 
-Na raiz do App `mcp-detetive-produtos` há uma página que explica o servidor e lista as ferramentas. As 10 ferramentas:
+Na raiz do App `mcp-detetive-produtos` há uma página que explica o servidor e lista as ferramentas. As 11 ferramentas:
 
 - `investigar_imagem` (foto; texto opcional em `pedido`)
 - `investigar_descricao` (só texto, mesmo laudo da foto)
@@ -313,7 +313,8 @@ Na raiz do App `mcp-detetive-produtos` há uma página que explica o servidor e 
 - `ficha_produto`
 - `recomendar_para_cliente` (modelo de ML)
 - `pedidos_do_cliente`
-- `abrir_solicitacao` (pós-venda: troca, devolução, garantia)
+- `abrir_solicitacao` (pós-venda: troca, devolução, garantia; não duplica uma aberta)
+- `atualizar_solicitacao` (o cliente mudou a escolha: ex. a cor da troca)
 
 O assistente do App as descobre por um **cliente MCP em memória** (`tools/list` → `tools/call`). Qualquer
 cliente externo autorizado usa a mesma URL. Para números, o assistente fala com o Genie da loja pelo **servidor MCP
@@ -527,15 +528,16 @@ Para usar: abra o Genie, ative o **Agent mode** e faça login no Google na prime
 
 Depois do `INSTALAR`, o fim do próprio notebook traz o **roteiro manual**: uma lista única, na ordem, em que cada linha diz
 **onde clicar**, **o que fazer** e **o que deve acontecer**. Tudo na interface, sem SQL. Nenhum passo impede o App de subir.
+Os passos usam o padrão `brickstore.varejo`; a primeira célula do roteiro mostra os nomes **da sua** instalação (o catálogo
+pode não ser `brickstore`), e é por eles que você troca.
 
 | Parte | O quê | Exemplos |
 |:-----:|-------|----------|
-| **A** | Cada componente **sozinho** (A1 a A7) | *Catalog → produtos → Sample Data*; **ai_parse_document** subindo uma ficha em PDF no Estúdio do App e vendo o mapeamento (elementos, tabelas, imagens, campos); recomendação (regras + ML) em *Serving → brickstore-recomendador → Query endpoint*; Genie; roteador no Playground perguntando *"qual modelo é você?"* várias vezes (balanço 50/50); MCP Detetive no Playground com a foto de exemplo do Volume; Gmail pelo Genie One |
-| **B** | **Tudo junto no App** (B1 a B20) | comprar um **boné** e ver em *Meus pedidos*; no Assistente: pedidos em transporte, tênis de corrida, setup gamer, colocar o monitor na sacola e perguntar o que tem nela, política de trocas (RAG), memória (*"qual foi a minha última pergunta?"*), status do pedido, prompt injection e *"sentido da vida"* bloqueados; Detetive com a foto; **modo Admin**: conversas de todos os clientes, **Dados** (pergunte ao Genie com gráfico; revogar/liberar dados sensíveis por **ABAC**), produto novo a partir do PDF e `ai_forecast`; **🏢 Enterprise ·** perguntas faladas no Assistente (🎙️ Whisper: um look esportivo com boné e uma troca do último pedido, confirmada no chat) e o SAC por voz (gravar, corrigir, abrir a solicitação) |
-| **C** | **🏢 Enterprise (Beta)** | **C1** uma service policy com **LLM-as-a-judge** no `assistente_llm` (um prompt, dois testes no App); **C2** Omnigent (um exemplo com Smart Routing e um com as policies do workspace); **C3** Genie App Builder (*Vendas da BrickStore*), o fim do roteiro |
+| **A** | Cada componente **sozinho** (A1 a A7) | *Catalog → produtos → Sample Data*; **Document Parsing** (*Agents → Document Parsing*) com a ficha do tênis em PDF: figuras descritas e tabelas extraídas pelo `ai_parse_document`; recomendação (regras + ML) em *Serving → brickstore-recomendador → Query endpoint*; Genie; roteador: aba **Routing** do `assistente_llm` no AI Gateway (50/50 + fallback) e *"qual modelo é você?"* várias vezes no Playground; MCP Detetive no Playground (*Tools → Add tools → MCP Servers → Custom MCP Server*) com a foto de exemplo do Volume e por descrição; Gmail pelo **Genie One** (seletor de apps, o quadrado de bolinhas no topo) |
+| **B** | **Tudo junto no App** (B1 a B31) | **compra** de um boné com a chegada no **Google Agenda** (conecte o `system.ai.google_calendar` antes); **tudo no Assistente** em sequência: pedidos em transporte, tênis de corrida, setup gamer com a trilha *Como cheguei nesta resposta* e o **diagrama** do grafo, monitor na sacola, política de trocas (RAG), memória (*"qual foi a minha última pergunta?"*), **Esquecer** a memória e perguntar de novo, status do pedido, prompt injection e *"sentido da vida"* bloqueados e, com `enterprise: true`, as perguntas faladas (🎙️ Whisper); o **Detetive** por foto, por texto e pelos dois; o **Estúdio** aba por aba, da esquerda para a direita (Painel, novo produto a partir do PDF do headset, Produtos, Previsão, SAC por voz, Dados com gráfico e ABAC mascarado × liberado, Modelo, Conversas, Central de ajuda, MCP); o dashboard **AI Gateway Usage Analytics**; e, no fim, os passos **🏢 Enterprise (Beta)**: **B29** service policy com **LLM-as-a-judge** no `assistente_llm` (bloqueio mostrado no chat com o nome da policy), **B30** Omnigent (Smart Routing + MCP **web_search** com *"quais as últimas notícias da Databricks?"* + uma **LLM Prompt Classifier Policy** que nega *"qual o sentido da vida?"*), **B31** Genie App Builder (*Build app with Genie* na App Space, respondendo às perguntas do Genie) |
 
-⚠️ **Parte C em Beta:** antes, um admin habilita em *Settings → Previews*: **Unity Gateway Service Policies** (C1),
-**Omnigent** (C2) e **Governed agentic app-building** (C3). Referência completa em [`docs/ENTERPRISE.md`](docs/ENTERPRISE.md).
+⚠️ **B29 a B31 em Beta:** antes, um admin habilita em *Settings → Previews*: **Unity Gateway Service Policies** (B29),
+**Omnigent** (B30) e **Governed agentic app-building** (B31). Referência completa em [`docs/ENTERPRISE.md`](docs/ENTERPRISE.md).
 
 > No MCP pelo Playground, se a conversa der erro, abra uma conversa nova. Evite o **Qwen3 Next** ali: às vezes ele
 > escreve a chamada de ferramenta como texto (`<tool_call>...`) em vez de executá-la.
@@ -558,7 +560,7 @@ brickstore/
 │   ├── backend/
 │   │   ├── servicos.py          ← SQL warehouse, Vector Search, LLM, Volumes, Genie
 │   │   ├── catalogo.py          ← cache de produtos, vitrine, compre junto, recomendações (endpoint + tabela)
-│   │   ├── mcp_detetive.py      ← 🔎 servidor MCP Detetive de Produtos (10 ferramentas)
+│   │   ├── mcp_detetive.py      ← 🔎 servidor MCP Detetive de Produtos (11 ferramentas)
 │   │   ├── grafo.py             ← 🕸️ grafo LangGraph: guardrails como nós + supervisor + agentes
 │   │   ├── agente.py            ← prompts e ferramentas dos agentes (Vendas, Pós-venda, Analista)
 │   │   ├── guardrail.py         ← mascaramento, regras de bloqueio e LLM-juiz

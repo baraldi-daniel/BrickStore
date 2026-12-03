@@ -122,6 +122,16 @@ def gravar_pedido(pid: str, cliente_id: str, parcelas: int, total: float, frete:
     executar(cmds)
 
 
+def atualizar_solicitacao(protocolo: str, cliente_id: str, motivo: str, produto_id: str | None = None) -> int:
+    """Muda o motivo (ex.: a cor escolhida para a troca) de uma solicitação ABERTA do próprio cliente. Devolve as linhas alteradas."""
+    def fn(c):
+        cur = c.execute(f"""UPDATE {SCHEMA_PG}.solicitacoes_atendimento SET motivo = %s, produto_id = COALESCE(%s, produto_id)
+                            WHERE protocolo = %s AND cliente_id = %s AND status = 'Aberta'""",
+                        (motivo[:500], produto_id, protocolo, cliente_id))
+        return cur.rowcount
+    return _rodar(fn)
+
+
 def gravar_solicitacao(protocolo: str, cliente_id: str, pedido_id: str, produto_id: str | None, tipo: str, motivo: str,
                        status: str, prazo: str):
     executar([(f"""INSERT INTO {SCHEMA_PG}.solicitacoes_atendimento (protocolo, cliente_id, pedido_id, produto_id, tipo, motivo,

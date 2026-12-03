@@ -60,8 +60,7 @@ converte os *input schemas* para o formato de *tool calling* do LLM. As chamadas
 o protocolo MCP de verdade, sem rede.
 
 ### 2. AI Playground
-**Playground** → modelo com tools (ex.: GPT OSS 120B ou Llama 4 Maverick) → **Tools → + Add tool → MCP servers →
-Databricks Apps → `mcp-detetive-produtos`**. Prompts de exemplo: *"tem na BrickStore algo parecido com o produto da
+**Playground** → modelo com tools (ex.: GPT OSS 120B ou Llama 4 Maverick) → **Tools** → **Add tools** → aba **MCP Servers** → **Custom MCP Server** → **Select a MCP server…** → `mcp-detetive-produtos` → **Save**. Prompts de exemplo: *"tem na BrickStore algo parecido com o produto da
 foto /Volumes/brickstore/varejo/midia/exemplos/tenis_corrida_azul.jpg?"* (foto de exemplo copiada pela etapa 02),
 *"use o Detetive para achar um tênis de corrida azul até R$ 400"* (`investigar_descricao`) e *"Busque uma luminária de piso até R$ 400 e diga
 o que costuma ser comprado junto."* Combine com os MCPs gerenciados do

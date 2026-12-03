@@ -237,6 +237,23 @@ def chat_assistente(messages, tools=None, max_tokens=1400, temperature=0.2, tool
     return chat(messages, tools, max_tokens, temperature, tool_choice=tool_choice), LLM
 
 
+def numero_br(v) -> float | None:
+    """400 · "400" · "400.00" · "1.849" · "1.849,00" · "R$ 2.190,00" → float; vazio ou inválido → None."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    t = re.sub(r"[^\d,.\-]", "", str(v))
+    if "," in t:                                    # padrão brasileiro: 1.849,00
+        t = t.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"-?\d{1,3}(\.\d{3})+", t):     # 1.849 = mil oitocentos e quarenta e nove
+        t = t.replace(".", "")
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
 def extrair_json(texto: str) -> dict:
     """Extrai o primeiro objeto JSON de uma resposta do LLM (tolerante a ```json ... ```)."""
     if not texto:
