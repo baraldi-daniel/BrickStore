@@ -28,7 +28,7 @@ Você roda **um único notebook** (`INSTALAR`) e ganha um e-commerce completo co
 - 📈 **Previsão de vendas com `ai_forecast`**: receita por departamento nos próximos 30 dias, com intervalo de confiança, em SQL puro. Pronta para gráfico e para o Genie.
 - 🔀 **Roteador de LLM no Unity Gateway**: 50% Llama 4 Maverick / 50% Qwen3-Next, **fallback** GPT OSS 120B e **inference table**.
 - 🧞 **Genie Agent** com os dados da loja **e** os conectores **Gmail, Google Calendar e Google Drive**. Ele analisa e age: cria Google Docs, rascunha e-mails e agenda reuniões.
-- 🧠 **Modelo de recomendação servido** num endpoint de **Model Serving** (`brickstore-recomendador`), consultado pelo App em tempo real.
+- 🧠 **Modelo de recomendação servido** num endpoint de **Model Serving** (`<app>-recomendador`, ex.: `brickstore-recomendador`), consultado pelo App em tempo real.
 - 🧩 **MCP como App próprio** (`mcp-detetive-produtos`): aparece no **AI Playground** e funciona com qualquer cliente MCP.
 - 📅 **Agenda automática**: ao comprar, a chegada do pedido vai direto para o **Google Calendar** do cliente pelo MCP gerenciado `system.ai.google_calendar`, com o App agindo em nome do usuário.
 - 📊 **Dashboard de uso do AI Gateway**, publicado já apontando para o *seu* workspace.
@@ -255,7 +255,7 @@ O mesmo desenho dos grandes marketplaces (geração de candidatos → ranking), 
 5. **Modelo servido em endpoint** (`setup/03c_servir_modelo`): o resultado vira um **pyfunc** `recomendador` no Unity Catalog, publicado no endpoint de **Model Serving** `<app>-recomendador` (CPU Small, *scale to zero*):
 
 ```bash
-curl -X POST "$DATABRICKS_HOST/serving-endpoints/brickstore-recomendador/invocations" \
+curl -X POST "$DATABRICKS_HOST/serving-endpoints/<app>-recomendador/invocations" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"dataframe_records": [{"cliente_id": "C000123", "quantidade": 5}]}'
 ```
@@ -409,7 +409,7 @@ graph TD
 
 Cada evento (mascarado, bloqueado, negado, corrigido, sinalizado) vira uma linha em **`guardrail_eventos`**:
 ```sql
-SELECT fase, categoria, acao, count(*) AS eventos FROM brickstore.varejo.guardrail_eventos GROUP BY ALL ORDER BY eventos DESC;
+SELECT fase, categoria, acao, count(*) AS eventos FROM <catalog>.<schema>.guardrail_eventos GROUP BY ALL ORDER BY eventos DESC;
 ```
 No chat, cada resposta mostra os selos 🛡️ do guardrail e a **trilha do grafo** (🕸️ `guardrail_pii_entrada → guardrail_jailbreak → …`).
 O diagrama gerado pelo próprio LangGraph sai em `GET /api/assistente/grafo`, em Mermaid.
@@ -424,7 +424,7 @@ O diagrama gerado pelo próprio LangGraph sai em `GET /api/assistente/grafo`, em
 
 Cada mascaramento ou bloqueio vira uma linha em **`guardrail_eventos`**:
 ```sql
-SELECT categoria, acao, count(*) AS eventos FROM brickstore.varejo.guardrail_eventos GROUP BY ALL ORDER BY eventos DESC;
+SELECT categoria, acao, count(*) AS eventos FROM <catalog>.<schema>.guardrail_eventos GROUP BY ALL ORDER BY eventos DESC;
 ```
 
 > Em um workspace pago, dá para somar a camada gerenciada: as *service policies* do Unity Gateway no
@@ -440,7 +440,7 @@ Databricks (transacional, ~0,2 s por escrita). O Lakehouse enxerga esses dados *
 ```
                  ┌─────── Delta → Postgres: synced tables (lb_produtos, lb_recomendacoes) ───────┐
                  │                                                                                ▼
- Lakehouse  brickstore.varejo                                          Lakebase (projeto brickstore, databricks_postgres)
+ Lakehouse  <catalog>.<schema>                                         Lakebase (projeto <app>, databricks_postgres)
  pedidos · itens_pedido (histórico, Delta)                             loja.pedidos · loja.itens_pedido
         │                                                              loja.solicitacoes_atendimento  ◄── App (INSERT ~0,2 s)
         │                                                              loja.conversas (🧠 memória do chat)
@@ -528,12 +528,12 @@ Para usar: abra o Genie, ative o **Agent mode** e faça login no Google na prime
 
 Depois do `INSTALAR`, o fim do próprio notebook traz o **roteiro manual**: uma lista única, na ordem, em que cada linha diz
 **onde clicar**, **o que fazer** e **o que deve acontecer**. Tudo na interface, sem SQL. Nenhum passo impede o App de subir.
-Os passos usam o padrão `brickstore.varejo`; a primeira célula do roteiro mostra os nomes **da sua** instalação (o catálogo
-pode não ser `brickstore`), e é por eles que você troca.
+Nos passos, `<catalog>.<schema>` e `<app>` são os nomes **da sua** instalação (o catálogo pode não ser `brickstore`): a primeira
+célula do roteiro mostra quais são e imprime, já preenchidos, os textos para colar (A6, A7, B17 e o pedido do B31).
 
 | Parte | O quê | Exemplos |
 |:-----:|-------|----------|
-| **A** | Cada componente **sozinho** (A1 a A7) | *Catalog → produtos → Sample Data*; **Document Parsing** (*Agents → Document Parsing*) com a ficha do tênis em PDF: figuras descritas e tabelas extraídas pelo `ai_parse_document`; recomendação (regras + ML) em *Serving → brickstore-recomendador → Query endpoint*; Genie; roteador: aba **Routing** do `assistente_llm` no AI Gateway (50/50 + fallback) e *"qual modelo é você?"* várias vezes no Playground; MCP Detetive no Playground (*Tools → Add tools → MCP Servers → Custom MCP Server*) com a foto de exemplo do Volume e por descrição; Gmail pelo **Genie One** (seletor de apps, o quadrado de bolinhas no topo) |
+| **A** | Cada componente **sozinho** (A1 a A7) | *Catalog → produtos → Sample Data*; **Document Parsing** (*Agents → Document Parsing*) com a ficha do tênis em PDF: figuras descritas e tabelas extraídas pelo `ai_parse_document`; recomendação (regras + ML) em *Serving → `<app>-recomendador` → Query endpoint*; Genie; roteador: aba **Routing** do `assistente_llm` no AI Gateway (50/50 + fallback) e *"qual modelo é você?"* várias vezes no Playground; MCP Detetive no Playground (*Tools → Add tools → MCP Servers → Custom MCP Server*) com a foto de exemplo do Volume e por descrição; relatório de vendas criado no **Google Drive** pelo **Genie One** (seletor de apps, o quadrado de bolinhas no topo), com o MCP `system.ai.google_drive` |
 | **B** | **Tudo junto no App** (B1 a B31) | **compra** de um boné com a chegada no **Google Agenda** (conecte o `system.ai.google_calendar` antes); **tudo no Assistente** em sequência: pedidos em transporte, tênis de corrida, setup gamer com a trilha *Como cheguei nesta resposta* e o **diagrama** do grafo, monitor na sacola, política de trocas (RAG), memória (*"qual foi a minha última pergunta?"*), **Esquecer** a memória e perguntar de novo, status do pedido, prompt injection e *"sentido da vida"* bloqueados e, com `enterprise: true`, as perguntas faladas (🎙️ Whisper); o **Detetive** por foto, por texto e pelos dois; o **Estúdio** aba por aba, da esquerda para a direita (Painel, novo produto a partir do PDF do headset, Produtos, Previsão, SAC por voz, Dados com gráfico e ABAC mascarado × liberado, Modelo, Conversas, Central de ajuda, MCP); o dashboard **AI Gateway Usage Analytics**; e, no fim, os passos **🏢 Enterprise (Beta)**: **B29** service policy com **LLM-as-a-judge** no `assistente_llm` (bloqueio mostrado no chat com o nome da policy), **B30** Omnigent (Smart Routing + MCP **web_search** com *"quais as últimas notícias da Databricks?"* + uma **LLM Prompt Classifier Policy** que nega *"qual o sentido da vida?"*), **B31** Genie App Builder (*Build app with Genie* na App Space, respondendo às perguntas do Genie) |
 
 ⚠️ **B29 a B31 em Beta:** antes, um admin habilita em *Settings → Previews*: **Unity Gateway Service Policies** (B29),

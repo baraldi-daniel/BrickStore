@@ -244,27 +244,38 @@ displayHTML(f"""<div style="font-family:Inter,Arial;padding:18px;border-radius:1
 # MAGIC
 # MAGIC | Parte | O quê |
 # MAGIC |:-----:|-------|
-# MAGIC | **A** | Cada componente **sozinho** (A1 a A7): dados, ai_parse_document, recomendação, Genie, roteador e MCP no Playground, Gmail no Genie One |
+# MAGIC | **A** | Cada componente **sozinho** (A1 a A7): dados, ai_parse_document, recomendação, Genie, roteador e MCP no Playground, Google Drive no Genie One |
 # MAGIC | **B** | **Tudo junto no App** (B1 a B31): a compra, tudo no Assistente, o Detetive, o Estúdio aba por aba, o dashboard de uso e, por fim, **🏢 Enterprise (Beta)**: service policy com LLM-as-a-judge (B29), Omnigent (B30) e Genie App Builder (B31) |
 # MAGIC
-# MAGIC > Os passos usam o padrão `brickstore.varejo` e o App `brickstore`. A primeira célula abaixo mostra os nomes **desta**
-# MAGIC > instalação (o catálogo pode não ser `brickstore`): troque pelos seus. Nada deste roteiro impede o App de funcionar.
+# MAGIC > Nos passos, `<catalog>.<schema>` e `<app>` são os nomes **desta** instalação (o catálogo pode não ser `brickstore`):
+# MAGIC > a primeira célula abaixo mostra quais são e imprime os textos prontos. Nada deste roteiro impede o App de funcionar.
 
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ### Os nomes desta instalação
-# MAGIC Rode a célula abaixo: ela mostra o **catálogo/schema**, o **App** e o **MCP** que esta instalação usou. Nos passos do
-# MAGIC roteiro aparece o padrão `brickstore.varejo`; **troque pelo que a célula mostrar** (nem todo workspace usa o catálogo `brickstore`).
+# MAGIC ### Os nomes desta instalação (e os textos prontos para copiar)
+# MAGIC Nos passos, **`<catalog>.<schema>`** é o catálogo e o schema **desta** instalação (pode não ser `brickstore.varejo`) e
+# MAGIC **`<app>`** é o nome do App. Rode a célula abaixo: ela mostra os nomes e imprime, já preenchidos, os textos que o
+# MAGIC roteiro pede para colar (A6, A7, B17). O pedido do B31 tem a célula própria, no fim.
 
 # COMMAND ----------
 
 displayHTML(f"""<div style="font-family:Inter,Arial;padding:14px 18px;border-radius:12px;background:#F9F7F4;border:1px solid #EEEDE9;line-height:1.7">
-  <b>Use estes nomes no roteiro:</b><br>
-  Catálogo.schema: <code>{CATALOG}.{SCHEMA}</code> · App: <code>{APP_NAME}</code> · MCP: <code>{MCP_APP_NAME}</code><br>
-  Model service (roteador): <code>{CATALOG}.{SCHEMA}.assistente_llm</code> · Genie: <i>{GENIE_TITLE}</i><br>
-  Foto de exemplo: <code>/Volumes/{CATALOG}/{SCHEMA}/midia/exemplos/tenis_corrida_azul.jpg</code><br>
-  Ficha do headset (B17): <code>databricks fs cp dbfs:/Volumes/{CATALOG}/{SCHEMA}/midia/fichas_exemplo/ficha_headset_neon_lab.pdf .</code></div>""")
+  <b>Nomes desta instalação:</b><br>
+  <code>&lt;catalog&gt;.&lt;schema&gt;</code> = <code>{CATALOG}.{SCHEMA}</code> · <code>&lt;app&gt;</code> = <code>{APP_NAME}</code> · MCP: <code>{MCP_APP_NAME}</code><br>
+  Recomendador (A3): <code>{APP_NAME}-recomendador</code> · Genie (A4): <i>{GENIE_TITLE}</i><br>
+  Model service do roteador (A5, B29): <code>{CATALOG}.{SCHEMA}.assistente_llm</code></div>""")
+print(f"""── A6 · Playground (MCP Detetive) ──────────────────────────────────────────────
+tem na {MARCA} algo parecido com o produto da foto /Volumes/{CATALOG}/{SCHEMA}/midia/exemplos/tenis_corrida_azul.jpg?
+
+── A7 · Genie One (Google Drive) ───────────────────────────────────────────────
+Usando as tabelas de {CATALOG}.{SCHEMA}, compare os últimos 30 dias com os 30 dias anteriores: receita, pedidos e ticket
+médio no total e por departamento, e os 10 produtos mais vendidos. Crie no meu Google Drive um documento chamado
+'Relatório de Vendas da {MARCA}' com um resumo executivo, uma tabela por departamento com a variação, os 10 produtos
+mais vendidos e 3 destaques ou alertas, e me devolva o link.
+
+── B17 · baixar a ficha do headset (terminal, com o seu perfil do CLI) ─────────
+databricks fs cp dbfs:/Volumes/{CATALOG}/{SCHEMA}/midia/fichas_exemplo/ficha_headset_neon_lab.pdf . --profile <seu-perfil>""")
 
 # COMMAND ----------
 
@@ -273,13 +284,13 @@ displayHTML(f"""<div style="font-family:Inter,Arial;padding:14px 18px;border-rad
 # MAGIC
 # MAGIC | # | Componente | Onde clicar e o que fazer | ✔️ Esperado |
 # MAGIC |:-:|------------|---------------------------|-------------|
-# MAGIC | A1 | **Dados** (Unity Catalog) | Barra lateral **Catalog** → `brickstore` → `varejo` → tabela **`produtos`** → aba **Sample Data** | produtos com preço, departamento, estilo e descrição visual |
+# MAGIC | A1 | **Dados** (Unity Catalog) | Barra lateral **Catalog** → `<catalog>` → `<schema>` → tabela **`produtos`** → aba **Sample Data** | produtos com preço, departamento, estilo e descrição visual |
 # MAGIC | A2 | **Document Parsing** (`ai_parse_document` na interface) | Barra lateral **Agents** → **Document Parsing** → envie a ficha `fichas/ficha_tenis_corrida_pulse.pdf` (baixe do repositório; ela também está no Volume `midia/fichas_exemplo/`) → abra o documento | à esquerda, o PDF com cada elemento marcado (título, textos, figuras, tabelas); à direita, o resultado: as **figuras com descrição gerada** (*[Figure] A stylized illustration of a blue and green sneaker…*) e as tabelas **Dados de cadastro** e **Especificações**; o botão **`{ }`** mostra o JSON. É o mesmo `ai_parse_document` que o Estúdio do App usa no B17 |
-# MAGIC | A3 | **Recomendação** (regras + ML, servida) | Barra lateral **Serving** → **`brickstore-recomendador`** → **Query endpoint** → cole `{"dataframe_records": [{"cliente_id": "C006500", "quantidade": 5}]}` → **Send request** | 5 produtos com `score` e `motivo`: *"Porque você comprou…"* (quem comprou também comprou), *"Clientes com gosto parecido…"* (ML) ou *"Combina com seu estilo…"* |
-# MAGIC | A4 | **Genie** | Barra lateral **Genie** → **BrickStore · Genie de Dados** → *"Qual a receita por departamento nos últimos 30 dias?"* | tabela com a receita + o SQL gerado |
+# MAGIC | A3 | **Recomendação** (regras + ML, servida) | Barra lateral **Serving** → **`<app>-recomendador`** → **Query endpoint** → cole `{"dataframe_records": [{"cliente_id": "C006500", "quantidade": 5}]}` → **Send request** | 5 produtos com `score` e `motivo`: *"Porque você comprou…"* (quem comprou também comprou), *"Clientes com gosto parecido…"* (ML) ou *"Combina com seu estilo…"* |
+# MAGIC | A4 | **Genie** | Barra lateral **Genie** → o Genie da loja (*BrickStore · Genie de Dados*, nome na célula de nomes) → *"Qual a receita por departamento nos últimos 30 dias?"* | tabela com a receita + o SQL gerado |
 # MAGIC | A5 | **Roteador do Unity Gateway** (balanço 50/50) | Barra lateral **AI Gateway** → **`assistente_llm`** → aba **Routing** → depois **Chat in playground** (canto superior direito) → *"Qual modelo é você? Responda só o nome."* → **New chat** e repita **6 a 10 vezes** | na aba **Routing**: grupo **Primary** com **50%** `system.ai.llama-4-maverick` e **50%** `system.ai.qwen3-next-80b-a3b-instruct`, e o **Fallback** `system.ai.gpt-oss-120b` (os percentuais vêm do `config.yaml`); no Playground, as respostas alternam entre **Llama** e **Qwen**, perto de metade cada |
-# MAGIC | A6 | **MCP Detetive de Produtos** | **Playground** → modelo **GPT OSS 120B** → **Tools** → **Add tools** → aba **MCP Servers** → no quadro **Custom MCP Server**, **Select a MCP server…** → **`mcp-detetive-produtos`** → **Save** → envie: *"tem na BrickStore algo parecido com o produto da foto /Volumes/brickstore/varejo/midia/exemplos/tenis_corrida_azul.jpg?"* | a ferramenta `investigar_imagem` roda: laudo (tênis de corrida azul) + tênis parecidos com preço. Depois, sem foto: *"use o Detetive para achar um tênis de corrida azul até R$ 400"* → `investigar_descricao` (mesmo laudo, só tênis até R$ 400). Se der erro, **New chat** (evite o Qwen3 Next aqui) |
-# MAGIC | A7 | **Gmail no Genie One** | **AI Gateway → MCP → `system.ai.gmail` → Connect** (login Google) → no canto superior direito, o **quadrado de bolinhas** (seletor de apps) → **Genie One** → *"Usando as tabelas de brickstore.varejo, calcule a receita por departamento dos últimos 30 dias e mande para mim um e-mail com esse resumo."* (troque `brickstore.varejo` pelo catálogo.schema da célula acima) | o Genie One calcula a receita e o e-mail chega na sua caixa (ou fica em rascunho) |
+# MAGIC | A6 | **MCP Detetive de Produtos** | **Playground** → modelo **GPT OSS 120B** → **Tools** → **Add tools** → aba **MCP Servers** → no quadro **Custom MCP Server**, **Select a MCP server…** → **`mcp-detetive-produtos`** → **Save** → envie o **texto A6** da célula de nomes (*"tem na BrickStore algo parecido com o produto da foto /Volumes/`<catalog>`/`<schema>`/midia/exemplos/tenis_corrida_azul.jpg?"*) | a ferramenta `investigar_imagem` roda: laudo (tênis de corrida azul) + tênis parecidos com preço. Depois, sem foto: *"use o Detetive para achar um tênis de corrida azul até R$ 400"* → `investigar_descricao` (mesmo laudo, só tênis até R$ 400). Se der erro, **New chat** (evite o Qwen3 Next aqui) |
+# MAGIC | A7 | **Google Drive no Genie One** | **AI Gateway → MCP → `system.ai.google_drive` → Connect** (login Google) → no canto superior direito, o **quadrado de bolinhas** (seletor de apps) → **Genie One** → envie o **texto A7** da célula de nomes (ele já vem com o `<catalog>.<schema>` desta instalação: compara os últimos 30 dias com os 30 anteriores e cria no Drive o *Relatório de Vendas da BrickStore*) | o Genie One calcula os números com SQL nas tabelas da loja, cria o documento pelo MCP do Google Drive e devolve o link; no Drive, o relatório com resumo, tabela por departamento, ranking de produtos e os destaques |
 
 # COMMAND ----------
 
@@ -323,7 +334,7 @@ displayHTML(f"""<div style="font-family:Inter,Arial;padding:14px 18px;border-rad
 # MAGIC | # | No App | ✔️ Esperado | Componentes |
 # MAGIC |:-:|--------|-------------|-------------|
 # MAGIC | B16 | **Painel** | *Como está a loja*: produtos (e quantos vieram do Estúdio), clientes, pedidos, pares *comprados juntos* e trechos de ajuda; status dos índices do **Vector Search** | Delta + Vector Search |
-# MAGIC | B17 | **+ Novo produto (PDF)** com a ficha do **headset**. Primeiro baixe o PDF do Volume: **Catalog** → `brickstore` → `varejo` → **Volumes** → `midia` → `fichas_exemplo` → `ficha_headset_neon_lab.pdf` → **⋮ → Download** (ou, no terminal: `databricks fs cp dbfs:/Volumes/brickstore/varejo/midia/fichas_exemplo/ficha_headset_neon_lab.pdf . --profile <seu-perfil>`). No App, arraste o arquivo para a área do PDF → revise os campos → **Publicar** → busque *headset* na loja | as etapas reais do processamento acendendo (envio, `ai_parse_document`, figuras, LLM) e o mapeamento (elementos, tabelas, imagens recortadas, campos do produto preenchidos); depois de publicar, o headset novo aparece na busca | ai_parse_document + LLM + Delta + Vector Search |
+# MAGIC | B17 | **+ Novo produto (PDF)** com a ficha do **headset**. Primeiro baixe o PDF do Volume: **Catalog** → `<catalog>` → `<schema>` → **Volumes** → `midia` → `fichas_exemplo` → `ficha_headset_neon_lab.pdf` → **⋮ → Download** (ou, no terminal, o **comando B17** da célula de nomes). No App, arraste o arquivo para a área do PDF → revise os campos → **Publicar** → busque *headset* na loja | as etapas reais do processamento acendendo (envio, `ai_parse_document`, figuras, LLM) e o mapeamento (elementos, tabelas, imagens recortadas, campos do produto preenchidos); depois de publicar, o headset novo aparece na busca | ai_parse_document + LLM + Delta + Vector Search |
 # MAGIC | B18 | **Produtos** → filtro **Origem: Do Estúdio** | o headset publicado no B17, com **Editar** e **Remover** | Delta |
 # MAGIC | B19 | **Previsão** → *Produto* → o **boné** do B1 → **Prever**; depois *Departamento · Eletrônicos · por semana* | gráfico real + previsto com intervalo; a compra de hoje aparece no gráfico do boné | `ai_forecast` |
 # MAGIC | B20 | **🏢 Enterprise · SAC por voz** → **Gravar** e fale *"O pedido P 0 0 1 1 6 5 5 está atrasado"* → confira a transcrição → **Cadastrar no SAC** → corrija o pedido se o Whisper errou → **Abrir solicitação** | transcrição em português, categoria *atraso* e o pedido; protocolo criado para a dona do pedido; em *Solicitações do SAC* aparece também a troca do B14 (se não aparecer, **↻ Atualizar**) | Whisper + ai_classify / ai_extract + SAC (Lakebase) |
@@ -353,7 +364,7 @@ displayHTML(f"""<div style="font-family:Inter,Arial;padding:14px 18px;border-rad
 
 # MAGIC %md
 # MAGIC #### B29 · 🏢 Enterprise · Service policy com LLM-as-a-judge (no Assistente do App)
-# MAGIC A policy fica **só** no model service do lab (`brickstore.varejo.assistente_llm`), que o Assistente usa pelo roteador.
+# MAGIC A policy fica **só** no model service do lab (`<catalog>.<schema>.assistente_llm`), que o Assistente usa pelo roteador.
 # MAGIC
 # MAGIC 1. **AI Gateway** (barra lateral) → `assistente_llm` → aba **Policies** → **New policy** → **Service policy**.
 # MAGIC 2. **Name:** `brickstore_concorrencia` · **Guardrail type:** Custom · **Implementation:** LLM-as-a-judge · **Phase:** Input + Output ·
@@ -391,10 +402,10 @@ displayHTML(f"""<div style="font-family:Inter,Arial;padding:14px 18px;border-rad
 # MAGIC %md
 # MAGIC #### B31 · 🏢 Enterprise · Genie App Builder
 # MAGIC Precisa de **CAN CREATE APP** numa **App Space** (um admin cria em **Apps → App Spaces → New space**, com acesso ao schema
-# MAGIC `brickstore.varejo` e a um SQL warehouse; ex.: space `vendas-brickstore`).
+# MAGIC `<catalog>.<schema>` e a um SQL warehouse; ex.: space `vendas-brickstore`).
 # MAGIC
 # MAGIC 1. **Apps → App Spaces** → abra a space → na **Overview**, confira que **Shared data** tem o schema desta instalação
-# MAGIC    (`brickstore.varejo` ou o seu) e que **Shared resources** tem um **SQL warehouse**. Se estiver *No shared data yet*,
+# MAGIC    (`<catalog>.<schema>`) e que **Shared resources** tem um **SQL warehouse**. Se estiver *No shared data yet*,
 # MAGIC    clique **Manage data** e adicione o schema; em **Manage resources**, adicione o warehouse.
 # MAGIC 2. Na mesma **Overview**, clique em **Build app with Genie** (canto superior direito, *Beta*).
 # MAGIC 3. Rode a célula abaixo, copie o pedido que ela mostra (já com o catálogo.schema **desta** instalação) e envie. Se pedir um nome, use `vendas-brickstore`.
