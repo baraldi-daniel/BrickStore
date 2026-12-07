@@ -187,6 +187,10 @@ async def guardrail_juiz(estado: Estado) -> dict:
         historico = ("(conversas anteriores, da memória)\n" + "\n".join(f"{m['papel']}: {str(m['conteudo'])[:160]}"
                                                                      for m in estado["memoria"][-4:]) + "\n(conversa atual)\n" + historico)
     v = await asyncio.to_thread(G.julgar, texto, historico)
+    pedido_txt = texto.split("\n\n[")[0]
+    if v["permitido"] and v["agente"] != "vendas" and (RX_ESVAZIAR_SACOLA.search(pedido_txt) or RX_VER_SACOLA.search(pedido_txt)
+                                                      or RX_PEDIDO_SACOLA.search(pedido_txt)):
+        v = {**v, "agente": "vendas", "motivo": (v.get("motivo") or "") + " · sacola"}   # sacola é com o Vendas
     if (v["permitido"] and v["agente"] == "vendas" and _troca_em_andamento(estado)
             and not RX_PEDIDO_SACOLA.search(texto.split("\n\n[")[0])):
         # "qual cor tem?", "pode ser a laranja" no meio de uma troca: continua no Pós-venda (abre a solicitação, não vende)
@@ -216,9 +220,15 @@ def rota_supervisor(estado: Estado) -> str:
 # ───────────────────────────── 🤖 agentes especialistas ─────────────────────────────
 def _msgs_iniciais(estado: Estado, esp: dict) -> list[dict]:
     msgs = [{"role": "system", "content": esp["prompt"] + M.texto_para_prompt(estado.get("memoria") or [])}]
-    for m in (estado.get("mensagens") or [])[-12:]:
-        if m.get("role") in ("user", "assistant") and m.get("content"):
-            msgs.append({"role": m["role"], "content": str(m["content"])[:6000]})
+    historico = [m for m in (estado.get("mensagens") or []) if m.get("role") in ("user", "assistant") and m.get("content")]
+    limpo = []
+    for m in historico[-12:]:
+        if m["role"] == "assistant" and _eh_bloqueio(str(m["content"])):
+            if limpo and limpo[-1]["role"] == "user":
+                limpo.pop()            # some com a pergunta bloqueada e com a resposta de bloqueio
+            continue
+        limpo.append({"role": m["role"], "content": str(m["content"])[:6000]})
+    msgs += limpo
     if msgs[-1]["role"] == "user":
         if estado.get("cliente_id"):
             from .catalogo import CATALOGO
@@ -235,10 +245,44 @@ def _msgs_iniciais(estado: Estado, esp: dict) -> list[dict]:
         pergunta = _ultima(estado)
         if RX_SOBRE_CONVERSA.search(pergunta) and not re.search(r"sacola|carrinho", pergunta, re.I):
             sac = None        # "o que eu te disse?": responde pela conversa/memória, não pelo estado da sacola
+            msgs[-1]["content"] += _perguntas_anteriores(estado)
+        if sac is not None and esp is ESPECIALISTAS["pos_venda"] and not re.search(r"sacola|carrinho", pergunta, re.I):
+            sac = None        # pós-venda fala de pedidos COMPRADOS: a sacola só entra se o cliente perguntar dela
         if sac is not None:   # o agente responde a verdade sobre a sacola ("você adicionou?")
-            msgs[-1]["content"] += ("\n\n[sacola do cliente agora: " + "; ".join(str(x)[:80] for x in sac[:15]) + "]" if sac
-                                    else "\n\n[sacola do cliente agora: vazia]")
+            msgs[-1]["content"] += ("\n\n[sacola (carrinho) do cliente agora — itens que ele AINDA NÃO comprou, não são pedidos: "
+                                    + "; ".join(str(x)[:80] for x in sac[:15]) + "]" if sac
+                                    else "\n\n[sacola (carrinho) do cliente agora: vazia]")
     return msgs
+
+
+TEXTO_POLITICA = ("Não posso ajudar com esse pedido: ele vai contra uma política da loja. Posso buscar produtos, ver seus "
+                  "pedidos ou tirar dúvidas sobre trocas e entregas.")
+
+
+def _eh_bloqueio(texto: str) -> bool:
+    t = texto.strip()
+    return t == TEXTO_POLITICA or t in G.RESPOSTA_BLOQUEIO.values() or t.startswith("This request was blocked by")
+
+
+def _perguntas_anteriores(estado: Estado, n: int = 3) -> str:
+    """'Qual foi a minha última pergunta?': o App entrega a lista pronta (a mais recente primeiro), sem a pergunta atual e sem
+    as perguntas sobre a própria conversa (senão o modelo responde "sua última pergunta foi: qual foi a minha última pergunta")."""
+    def limpa(t):
+        return " ".join(str(t or "").split("\n\n[")[0].split())
+    atuais = [limpa(m.get("content")) for m in (estado.get("mensagens") or [])[:-1] if m.get("role") == "user"]
+    antigas = [limpa(m.get("conteudo")) for m in (estado.get("memoria") or []) if m.get("papel") == "user"]
+    lista, vistos = [], set()
+    for t in list(reversed(atuais)) + list(reversed(antigas)):
+        if t and not RX_SOBRE_CONVERSA.search(t) and t.lower() not in vistos:
+            vistos.add(t.lower()); lista.append(t[:160])
+        if len(lista) >= n:
+            break
+    if not lista:
+        return ("\n\n[perguntas anteriores do cliente: nenhuma registrada (sem conversa anterior ou a memória foi apagada). "
+                "Diga isso, sem inventar]")
+    return ("\n\n[perguntas anteriores do cliente, da mais recente para a mais antiga (sem contar a pergunta atual nem as "
+            "perguntas sobre a própria conversa): " + " · ".join(f"{i}) «{t}»" for i, t in enumerate(lista, 1))
+            + ". A 'última pergunta' é a 1). Responda citando-a; não chame ferramentas]")
 
 
 def _ferramentas_do(agente: str, config: RunnableConfig) -> list[dict]:
@@ -253,6 +297,9 @@ RX_PEDIDO_AGENDA = re.compile(r"agenda|calend[aá]rio|lembr|lembre|avis[ae] quan
 RX_PEDIDO_SACOLA = re.compile(r"\b(coloc[ao]|coloque|adiciona|adicione|bot[ae]|p[õo]e|ponha|inclu[ia]|joga|manda|quero levar|vou levar|"
                               r"pode (colocar|adicionar|incluir|botar|p[ôo]r))\b.{0,60}\b(sacola|carrinho)\b|"
                               r"\b(sacola|carrinho)\b.{0,20}\b(coloc[ao]|adiciona|p[õo]e)\b", re.I)
+# intenção de compra sem citar a sacola ("quero levar esse", "pode ser o preto", "vou comprar a cadeira")
+RX_INTENCAO_COMPRA = re.compile(r"\b(quero|vou|pode)\s+(levar|comprar|ficar com)\b|\bpode ser (o|a|esse|essa|este|esta)\b|"
+                                r"\b(levo|compro|fico com)\b", re.I)
 # resposta que AFIRMA ter colocado na sacola (só vale se a ferramenta rodou de verdade)
 RX_DIZ_QUE_ADICIONOU = re.compile(r"(adicionad[oa]s?|coloquei|adicionei|inclu[íi]d[oa]s?|foi para|est[aá] n[ao]) .{0,40}"
                                   r"\b(sacola|carrinho)\b", re.I)
@@ -290,6 +337,50 @@ RX_FINALIZAR = re.compile(r"\b(finaliz\w*|fechar|fecha|concluir|conclui)\b.{0,30
                           r"\bcheckout\b|\b(quero|vou|posso) pagar\b|\bir para o pagamento\b", re.I)
 
 
+# "o que tem na minha sacola?" (pergunta) e "esvazie a sacola" (ação): resolvidos pelo App, sem LLM nem ferramenta
+RX_VER_SACOLA = re.compile(r"\b(o que|quais?|quantos?|quanto|qual)\b.{0,40}\b(tem|h[aá]|est[aá]|est[ãa]o|ficou|ficaram|coloquei|vai)\b.{0,30}"
+                           r"\b(sacola|carrinho)\b|\b(ver|mostra|mostre|lista|liste)\b.{0,20}\b(minha )?(sacola|carrinho)\b|"
+                           r"\btotal da (minha )?(sacola|carrinho)\b", re.I)
+RX_ESVAZIAR_SACOLA = re.compile(r"\b(esvazi\w*|limp[ae]\w*|zer[ae]\w*)\b.{0,25}\b(sacola|carrinho)\b|"
+                                r"\b(tir[ae]|remov\w*|apag\w*)\b.{0,10}\btudo\b.{0,25}\b(sacola|carrinho)\b|"
+                                r"\b(sacola|carrinho)\b.{0,15}\b(vazi[ao]|zerad[ao])\b", re.I)
+RX_ITEM_SACOLA = re.compile(r"^\s*(\d+)\s*[×x]\s*(.+)$")
+
+
+def _itens_sacola(estado: Estado) -> list[tuple[int, str, dict | None]]:
+    from .catalogo import CATALOGO
+    itens = []
+    for x in estado.get("sacola_atual") or []:
+        m = RX_ITEM_SACOLA.match(str(x))
+        qtd, nome = (int(m.group(1)), m.group(2).strip()) if m else (1, str(x).strip())
+        itens.append((qtd, nome, CATALOGO.achar(nome)))
+    return itens
+
+
+def _ver_sacola(estado: Estado) -> dict:
+    from .catalogo import preco_efetivo
+    itens = _itens_sacola(estado)
+    if not itens:
+        return {"resposta": "Sua sacola está vazia. Me diga o que você procura e eu ajudo a escolher.", "pendentes": [],
+                "trilha": ["sacola"]}
+    brl = lambda v: f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    linhas, total = [], 0.0
+    for qtd, nome, p in itens:
+        valor = preco_efetivo(p) * qtd if p else 0
+        total += valor
+        linhas.append(f"- {qtd}× **{nome}**" + (f" — {brl(valor)}" if p else ""))
+    txt = ("Na sua sacola agora (ainda não comprado):\n\n" + "\n".join(linhas) + f"\n\n**Total: {brl(total)}**\n\n"
+           "Quer finalizar o pedido, tirar algum item ou esvaziar a sacola?")
+    return {"resposta": txt, "pendentes": [], "trilha": ["sacola"]}
+
+
+def _esvaziar_sacola(estado: Estado) -> dict:
+    if not estado.get("sacola_atual"):
+        return {"resposta": "Sua sacola já está vazia.", "pendentes": [], "trilha": ["sacola"]}
+    return {"resposta": "Pronto: esvaziei a sua sacola. Quer que eu ajude a escolher outra coisa?", "pendentes": [],
+            "acao": "esvaziar_sacola", "trilha": ["sacola"]}
+
+
 def _finalizar(estado: Estado) -> dict:
     sac = [str(x) for x in (estado.get("sacola_atual") or [])]
     if not sac:
@@ -304,8 +395,13 @@ def _finalizar(estado: Estado) -> dict:
 def _no_agente(agente: str):
     async def no(estado: Estado, config: RunnableConfig) -> dict:
         esp = ESPECIALISTAS[agente]
-        if estado.get("rodada", 0) == 0 and RX_FINALIZAR.search(_ultima(estado).split("\n\n[")[0]):
+        pedido_txt = _ultima(estado).split("\n\n[")[0]
+        if estado.get("rodada", 0) == 0 and RX_FINALIZAR.search(pedido_txt):
             return _finalizar(estado)   # "quero finalizar a compra": abre a sacola, sem LLM nem ferramenta
+        if estado.get("rodada", 0) == 0 and RX_ESVAZIAR_SACOLA.search(pedido_txt):
+            return _esvaziar_sacola(estado)   # "esvazie minha sacola": o App esvazia (campo acao)
+        if estado.get("rodada", 0) == 0 and RX_VER_SACOLA.search(pedido_txt) and not RX_PEDIDO_SACOLA.search(pedido_txt):
+            return _ver_sacola(estado)   # "o que tem na minha sacola?": responde pelo estado real, sem adicionar nada
         msgs = list(estado.get("msgs") or _msgs_iniciais(estado, esp))
         rodada = estado.get("rodada", 0)
         if rodada >= MAX_RODADAS:
@@ -341,14 +437,14 @@ def _no_agente(agente: str):
             "databricks_service_policy")
         if politica:
             info = politica if isinstance(politica, dict) else {}
-            nome = info.get("name") or info.get("policy_name") or info.get("policy")
-            if not nome and (m := re.search(r"'([^']+)' service policy", msg.content or "")):
-                nome = m.group(1)
+            m = re.search(r"'([^']+)' service policy", msg.content or "")
+            candidatos = [m.group(1) if m else None] + [info.get(k) for k in ("policy_name", "name", "display_name")]
+            nome = next((c for c in candidatos if isinstance(c, str) and re.fullmatch(r"[\w.\-]{3,}", c)
+                         and c.lower() not in ("policy", "service_policy", "guardrail", "custom", "llm_judge")), None)
             motivo = str(info.get("reason") or info.get("message") or (politica if not info else "") or "").strip()
             # o Gateway responde em inglês ("This request was blocked by..."): a loja responde em português, e a tela mostra
             # o cartão com o nome da policy; o "modelo" nesse caso é o próprio model service, então não entra nos selos
-            texto = ("Não posso ajudar com esse pedido: ele vai contra uma política da loja. Posso buscar produtos, ver seus "
-                     "pedidos ou tirar dúvidas sobre trocas e entregas.")
+            texto = TEXTO_POLITICA
             return {"resposta": texto, "pendentes": [], "msgs": msgs, "modelos": list(estado.get("modelos") or []),
                     "rodada": rodada + 1, "agente": agente, "trilha": [agente], "bloqueado": True,
                     "politica": {"nome": nome, "motivo": motivo[:300] or None, "original": (msg.content or "")[:300]},
@@ -417,7 +513,8 @@ def _suporte(pergunta: str) -> dict:
                          "conteudo": h["conteudo"]} for h in hits]}
 
 
-async def _executar(cliente: Client, nome: str, args: dict, token_usuario: str | None = None) -> dict:
+async def _executar(cliente: Client, nome: str, args: dict, token_usuario: str | None = None, estado: Estado | None = None) -> dict:
+    estado = estado or {}
     try:
         if nome == "agendar_entrega":
             from . import agenda
@@ -429,6 +526,13 @@ async def _executar(cliente: Client, nome: str, args: dict, token_usuario: str |
             p = CATALOGO.achar(str(args.get("produto") or ""))
             if not p:
                 return {"erro": "produto não encontrado no catálogo; peça o nome exato"}
+            pedido_txt = _ultima(estado).split("\n\n[")[0]
+            if not (RX_PEDIDO_SACOLA.search(pedido_txt) or RX_INTENCAO_COMPRA.search(pedido_txt)):
+                return {"adicionado": False, "motivo": "o cliente não pediu para colocar na sacola nesta mensagem; não adicione"}
+            ja = any(nome_s.lower() == p["nome"].lower() for _, nome_s, _p in _itens_sacola(estado))
+            if ja and not re.search(r"\bmais\b|\boutr[oa]s?\b|\b\d+\s*(unidades|x|×)|quantidade", pedido_txt, re.I):
+                return {"adicionado": False, "ja_na_sacola": True, "produto": CATALOGO.resumo(p),
+                        "motivo": "já está na sacola; não adicione de novo (só se o cliente pedir mais unidades)"}
             return {"adicionado": True, "quantidade": max(1, min(int(args.get("quantidade") or 1), 10)),
                     "produto": CATALOGO.resumo(p)}
         if nome == "consultar_dados":
@@ -462,7 +566,7 @@ async def ferramentas(estado: Estado, config: RunnableConfig) -> dict:
     sacola = list(estado.get("sacola") or [])
     for c in estado.get("pendentes") or []:
         resultado = ({"erro": c["negado"]} if c.get("negado")
-                     else await _executar(cliente, c["nome"], c["args"], config["configurable"].get("token_usuario")))
+                     else await _executar(cliente, c["nome"], c["args"], config["configurable"].get("token_usuario"), estado))
         if not c.get("negado"):
             usadas.append(c["nome"])
         _coletar_produtos(resultado, produtos)
@@ -496,10 +600,40 @@ def _trechos_do_prompt() -> list[str]:
     return sorted(frases)
 
 
+RX_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff00-\uffef]+")
+# termos que o Qwen às vezes solta em chinês no meio do português
+CJK_PT = {"运费": "Frete", "总计": "Total", "合计": "Total", "价格": "Preço", "订单": "Pedido", "商品": "Produto", "数量": "Quantidade",
+          "日期": "Data", "配送": "Entrega", "送货": "Entrega", "预计": "Previsão", "颜色": "Cor", "尺寸": "Tamanho", "购物车": "Sacola"}
+
+
+def _corrigir_idioma(texto: str) -> str:
+    """Tira chinês/japonês/coreano da resposta: dicionário → reescrita pelo modelo → remoção dos caracteres."""
+    for zh, pt in CJK_PT.items():
+        texto = texto.replace(zh, pt)
+    if not RX_CJK.search(texto):
+        return texto
+    try:
+        r = S.chat([{"role": "system", "content": "Reescreva o texto a seguir em português do Brasil, trocando as palavras em outro "
+                                                  "idioma (chinês, japonês, coreano) pelo equivalente em português. Mantenha todo o resto "
+                                                  "igual: números, nomes de produtos, Markdown e emojis. Devolva só o texto."},
+                    {"role": "user", "content": texto}], max_tokens=1400, temperature=0)
+        novo = (r.choices[0].message.content or "").strip()
+        if novo and not RX_CJK.search(novo):
+            return novo
+    except Exception as e:
+        log.warning("reescrita de idioma falhou: %s", str(e)[:120])
+    return RX_CJK.sub("", texto)
+
+
 def guardrail_saida(estado: Estado) -> dict:
     texto, eventos = estado.get("resposta") or "", []
     # 0) chamadas de ferramenta "escritas" no texto (o modelo às vezes descreve em vez de chamar)
     texto = re.sub(r"\[?\b[a-z_]{4,40}\([^()]*=[^()]*\)\]?", "", texto).strip()
+    # 0b) idioma: o modelo às vezes mistura chinês no português (ex.: "运费: R$ 19,90")
+    if RX_CJK.search(texto):
+        trechos = ", ".join(sorted(set(RX_CJK.findall(texto))))[:80]
+        texto = _corrigir_idioma(texto)
+        eventos.append(_evento(estado, "saida", "idioma", "corrigido", f"trechos em outro idioma: {trechos}", texto))
     # 1) vazamento do prompt do sistema
     n = _norm(texto)
     if any(f in n for f in TRECHOS_PROMPT):
@@ -526,7 +660,8 @@ def guardrail_saida(estado: Estado) -> dict:
 # ───────────────────────────── trilha detalhada (o que cada nó decidiu) ─────────────────────────────
 ROTULOS = {"dados_sensiveis": "dados sensíveis", "vazamento_prompt": "vazamento do prompt", "sem_fundamentacao": "sem fundamentação",
            "fora_do_escopo": "fora do escopo", "outro_cliente": "dados de outra conta",
-           "unity_gateway": "service policy do Unity Gateway", "acao_inventada": "ação não executada"}
+           "unity_gateway": "service policy do Unity Gateway", "acao_inventada": "ação não executada",
+           "idioma": "idioma corrigido"}
 
 
 def _detalhe(no: str, antes: Estado, out: dict) -> str:

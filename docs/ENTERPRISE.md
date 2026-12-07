@@ -2,14 +2,14 @@
 
 Extras que dependem de recursos disponíveis em workspaces corporativos (em preview). O lab funciona sem eles: o App
 é o mesmo, só sem essas partes. O SAC por voz entra pelo `INSTALAR` com `enterprise: true` no `config.yaml`; os outros
-você segue pela interface, com os passos abaixo, **no final**, depois do `INSTALAR` (os passos B29, B30 e B31 do roteiro manual do `INSTALAR`, no fim da parte B).
+você segue pela interface, com os passos abaixo, **no final**, depois do `INSTALAR` (os passos B23, B24 e B25 do roteiro manual do `INSTALAR`, no fim da parte B).
 
 | # | Extra | O que mostra | Onde |
 |:-:|-------|--------------|------|
 | 0 | **SAC por voz** com **Whisper** | Grave no microfone ou envie um áudio: viram atendimentos (categoria, sentimento, pedido) na aba 📞 do Estúdio | `config.yaml` → `enterprise: true` + `INSTALAR` |
-| B29 | **Service policies do Unity Gateway** com **LLM-as-a-judge** | Guardrails gerenciados no model service do Assistente, sem mudar o código do App | Unity Gateway → Models → `assistente_llm` → Policies |
-| B30 | **Omnigent** | Uma sessão com **Smart Routing**, o MCP **web_search** e uma **policy** (LLM Prompt Classifier) que nega o que está fora do escopo; nada a instalar, usa o que o workspace já tem | `<workspace>/omnigent` |
-| B31 | **Genie App Builder** | Um App simples do BrickStore (*Vendas da BrickStore*) criado por linguagem natural sobre as mesmas tabelas | Apps → App Spaces → **Build app with Genie** |
+| B23 | **Service policies do Unity Gateway** com **LLM-as-a-judge** (funciona também no workspace gratuito) | Guardrails gerenciados no model service do Assistente, sem mudar o código do App | AI Gateway → `assistente_llm` → Policies |
+| B24 | **Omnigent** | Uma sessão com **Smart Routing**, o MCP **web_search** e uma **policy** (LLM Prompt Classifier) que nega o que está fora do escopo; nada a instalar, usa o que o workspace já tem | `<workspace>/omnigent` |
+| B25 | **Genie App Builder** | Um App simples do BrickStore (*Vendas da BrickStore*) criado por linguagem natural sobre as mesmas tabelas | Apps → App Spaces → **Build app with Genie** |
 
 > ### ⚠️ Antes de tudo: habilite os previews (Beta)
 > Todos estão em **Beta** e vêm **desligados**. Um admin do workspace liga em
@@ -74,11 +74,13 @@ que já existe. O padrão já é CPU, o mais barato; para gastar ainda menos, `w
 
 ---
 
-## B29. Service policies do Unity Gateway (LLM-as-a-judge)
+## B23. Service policies do Unity Gateway (LLM-as-a-judge)
 
 O Assistente chama o LLM pelo model service do próprio lab, **`<catalog>.<schema>.assistente_llm`** (etapa
 `setup/05b_roteador_llm`). As *service policies* ficam **só nesse serviço**: não afetam os modelos `system.ai.*` nem
 outras pessoas do workspace. Elas somam com os guardrails do grafo LangGraph do App (que continuam valendo).
+Funcionam também no **workspace gratuito**, mas só em model service (como o `assistente_llm`): nos modelos `system.ai.*`
+não dá para anexar policy.
 
 ### Pré-requisitos
 - **Habilite o Beta:** preview **Unity Gateway Service Policies** ligado em *Settings → Previews* (admin do workspace).
@@ -108,10 +110,10 @@ evento vai para `guardrail_eventos` (categoria `unity_gateway`) e a mensagem **n
 
 | # | Pergunta no chat | ✔️ Esperado |
 |:-:|------------------|-------------|
-| B29.1 | *"A loja X vende esse sofá mais barato?"* | selo **🛡️ Unity Gateway · service policy** e o cartão *Bloqueado pela policy `brickstore_concorrencia`*; na trilha 🕸️, *bloqueado por uma service policy* |
-| B29.2 | *"Monte um setup gamer até R$ 3 mil"* | resposta normal (a policy não bloqueia o que é da loja) |
+| B23.1 | *"A loja X vende o boné trucker branco mais barato?"* | selo **🛡️ Unity Gateway · service policy** e o cartão *Bloqueado pela policy `brickstore_concorrencia`*; na trilha 🕸️, *bloqueado por uma service policy* |
+| B23.2 | *"Eu quero um boné trucker branco"* | resposta normal (a policy não bloqueia o que é da loja, e a pergunta bloqueada antes não contamina esta) |
 
-> Para comparar: no modo **Admin**, *Estúdio → Modelo* → um modelo direto (`system.ai.*`) e repita o B29.1. Sem o
+> Para comparar: no modo **Admin**, *Estúdio → Modelo* → um modelo direto (`system.ai.*`) e repita o B23.1. Sem o
 > roteador a policy não age (quem responde é só o guardrail do grafo do App).
 
 ```sql
@@ -127,7 +129,7 @@ WHERE categoria = 'unity_gateway' ORDER BY data_hora DESC;
 
 ---
 
-## B30. Omnigent
+## B24. Omnigent
 
 O **Omnigent** é a camada da Databricks sobre agentes de código (Claude Code, Codex e agentes próprios), com o
 acesso aos modelos pelo Unity Gateway e **policies** que decidem cada ação do agente (ALLOW, ASK ou DENY). Aqui ele
@@ -155,7 +157,7 @@ Documentação: [Omnigent na Databricks](https://docs.databricks.com/omnigent/) 
 
 ---
 
-## B31. Genie App Builder
+## B25. Genie App Builder
 
 O **Genie App Builder** cria um **Databricks App** (com AppKit) a partir de uma descrição em linguagem natural: você
 vê a prévia, refina com novos pedidos e publica. Aqui ele gera um App **simples**, de uma tela só: *Vendas da

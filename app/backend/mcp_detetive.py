@@ -497,6 +497,12 @@ def abrir_solicitacao(cliente_id: str, tipo: str, pedido_id: str, motivo: str, p
         ped = S.sql(sql_ped.format(t=S.fq("pedidos")), {"p": pedido_id, "c": cliente_id})
     if not ped:
         return {"erro": f"Pedido {pedido_id} não encontrado para o cliente {cliente_id}."}
+    status = str(ped[0].get("status") or "")
+    if tipo in ("Troca", "Devolução", "Garantia") and status != "Entregue":
+        # troca/devolução/garantia só depois de receber: o agente explica e oferece o último pedido entregue
+        return {"erro": f"O pedido {pedido_id} está «{status}» e ainda não foi entregue: {tipo.lower()} só depois da entrega.",
+                "status": status, "instrucao": "Diga que o pedido ainda não chegou (com a previsão) e pergunte se a solicitação "
+                                               "é do último pedido ENTREGUE (use pedidos_do_cliente com status Entregue)."}
     aberta = _solicitacao_aberta(cliente_id, pedido_id, tipo)
     if aberta:   # já existe: não abre outra; o agente deve ATUALIZAR esta (ex.: o cliente mudou a cor escolhida)
         return {"ja_existe": True, "protocolo": aberta["protocolo"], "tipo": tipo, "motivo_atual": aberta.get("motivo"),

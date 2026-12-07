@@ -41,7 +41,7 @@ const ICO = {
 const ROTULO_CATEGORIA = {jailbreak: "tentativa de jailbreak", outro_cliente: "dados de outra conta", fora_do_escopo: "fora do escopo",
   ofensivo: "conteúdo ofensivo", vazamento_prompt: "vazamento do prompt", sem_cliente: "sem cliente logado",
   ferramenta_nao_permitida: "ferramenta não permitida", acesso_outro_cliente: "acesso a outra conta", sem_fundamentacao: "sem fundamentação",
-  unity_gateway: "service policy do Unity Gateway"};
+  unity_gateway: "service policy do Unity Gateway", idioma: "idioma corrigido"};
 function rotuloGuardrail(g) {
   const cat = ROTULO_CATEGORIA[g.categoria] || (g.categoria || "").replaceAll("_", " ");
   if (g.categoria === "dados_sensiveis") return `Dados sensíveis mascarados (${g.detalhe || ""})${g.fase === "saida" ? " na resposta" : ""}`;
@@ -1635,7 +1635,9 @@ function addMsg(papel, texto, extra = {}) {
     let h = md(texto);
     if (extra.laudo && (extra.laudo.cores_hex || []).length) h += `<div class="paleta">${extra.laudo.cores_hex.map(c => `<i style="background:${hexOK(c)}"></i>`).join("")}</div>`;
     if (extra.genie && extra.genie.sql) h += `<pre class="sql">${escHTML(extra.genie.sql)}</pre>`;
-    if (extra.produtos && extra.produtos.length) h += `<div class="msg-prods">${reg(extra.produtos).slice(0, 4).map(p => miniProdutoHTML(p)).join("")}</div>`;
+    // no Pós-venda (troca, devolução) os produtos são opções da troca, não compra: sem o botão + Sacola
+    const semSacola = (extra.agente && extra.agente.id === "pos_venda");
+    if (extra.produtos && extra.produtos.length) h += `<div class="msg-prods">${reg(extra.produtos).slice(0, 4).map(p => miniProdutoHTML(p, { semSacola })).join("")}</div>`;
     if (extra.ferramentas && extra.ferramentas.length) h += `<div class="ferramentas">${[...new Set(extra.ferramentas)].map(f => `<span>${escHTML(NOMES_FERRAMENTAS[f] || "MCP · " + f)}</span>`).join("")}</div>`;
     if (extra.politica) h = `<div class="agente-tag guardrail">🛡️ Unity Gateway · service policy</div>`
       + `<div class="politica-card"><b>Bloqueado pela policy ${extra.politica.nome ? `<code>${escHTML(extra.politica.nome)}</code>` : "do workspace"}</b>`
@@ -1664,6 +1666,7 @@ function avisoMemoria(html) {
 }
 async function abrirChat() {
   const cli = E.perfil?.cliente_id, tok = (E.chatTok = (E.chatTok || 0) + 1);
+  $("#esquecer-memoria").classList.toggle("oculto", !cli || !E.marca.memoria);   // memória só existe para cliente logado
   E.conversaId = novoIdConversa(); E.memoriaTotal = 0;
   if (!cli || !E.marca.memoria) { iniciarChat(); return; }
   const carregando = addMsg("bot", ""); carregando.innerHTML = `<div class="digitando"><span></span><span></span><span></span></div>`;
@@ -1685,7 +1688,10 @@ const G_AGENTES = { vendas: { icone: "🛍️", nome: "Agente de Vendas" }, pos_
 async function esquecerMemoria() {
   const cli = E.perfil?.cliente_id; if (!cli) return;
   if (!confirm("Apagar tudo o que o assistente lembra das suas conversas? (tabela loja.conversas no Lakebase)")) return;
-  try { await api("/api/chat/memoria?cliente_id=" + encodeURIComponent(cli), { method: "DELETE" }); E.memoriaTotal = 0; novaConversa(); }
+  try {
+    await api("/api/chat/memoria?cliente_id=" + encodeURIComponent(cli), { method: "DELETE" }); E.memoriaTotal = 0; novaConversa();
+    toast(`<div class="toast-txt"><b>Memória apagada</b><span>O assistente não lembra mais das suas conversas anteriores.</span></div>`, 3500);
+  }
   catch (err) { toastErro(err); }
 }
 function iniciarChat() {
@@ -1705,6 +1711,7 @@ function novaConversa() {
   iniciarChat();
 }
 $("#nova-conversa").onclick = () => { novaConversa(); $("#chat-input").focus(); };
+$("#esquecer-memoria").onclick = () => esquecerMemoria();   // sempre à mão, sem recarregar a página nem reiniciar a conversa
 $("#fechar-chat").onclick = () => { $("#chat").classList.add("oculto"); $("#fab-chat").classList.remove("ativo"); };
 $("#chat-arquivo").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -1732,10 +1739,14 @@ async function enviarAoAssistente(msg, { anexo = null } = {}) {
     const r = await api("/api/chat", { json: corpo });
     pensando.remove();
     addMsg("bot", r.resposta || "", r);
-    E.chat.push({ role: "assistant", content: r.resposta || "" });
+    // pergunta bloqueada (guardrail ou service policy) fica só na tela: fora do histórico, senão o Gateway
+    // reavalia a conversa e bloqueia também as próximas perguntas
+    if (r.bloqueado) E.chat.pop();
+    else E.chat.push({ role: "assistant", content: r.resposta || "" });
     // o agente colocou produtos na sacola (ferramenta adicionar_a_sacola): adiciona de verdade e avisa
     (r.sacola || []).forEach((p, k) => addCarrinho(p, { qtd: p.quantidade || 1, aviso: k === (r.sacola.length - 1) }));
     if (r.acao === "abrir_sacola") abrirGaveta();   // "quero finalizar a compra": mostra a sacola com o botão Finalizar pedido
+    if (r.acao === "esvaziar_sacola") { E.carrinho = []; salvarCarrinho(); renderGaveta(); }   // "esvazie minha sacola"
     if (r.memoria && r.memoria.gravado) E.memoriaTotal = (E.memoriaTotal || 0) + 2;
   } catch (err) { pensando.remove(); addMsg("bot", "Não consegui responder agora: " + err.message); }
 }

@@ -584,5 +584,5 @@ function miniProdutoHTML(p, opts = {}) {
   return `<div class="mini-prod" data-pid="${escHTML(p.produto_id)}">
     <div class="mini-foto">${fotoHTML(p, opts.imgSrc, "ft")}</div>
     <div class="mini-txt"><b>${escHTML(p.nome)}</b><span>${escHTML(p.departamento || "")}${temPromo(p) ? ` · <i>${reais(precoVigente(p))}</i>` : ` · ${reais(p.preco)}`}</span></div>
-    <button class="btn btn-sm btn-escuro" data-add="${escHTML(p.produto_id)}">+ Sacola</button></div>`;
+    ${opts.semSacola ? "" : `<button class="btn btn-sm btn-escuro" data-add="${escHTML(p.produto_id)}">+ Sacola</button>`}</div>`;
 }
