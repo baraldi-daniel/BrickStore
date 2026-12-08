@@ -39,13 +39,18 @@ Você roda **um único notebook** (`INSTALAR`) e ganha um e-commerce completo co
 
 ---
 
-## 🎤 Apresentador
+## 🎤 Apresentadores
 
 <table align="center">
   <tr>
     <td align="center" width="220">
       <img src="docs/imagens/autor.png" width="150" alt="Daniel Baraldi"><br>
       <b>Daniel Baraldi</b><br>
+      <i>Sr. Solutions Engineer · Databricks</i>
+    </td>
+    <td align="center" width="220">
+      <img src="docs/imagens/rafael.png" width="150" alt="Rafael Santos de Almeida"><br>
+      <b>Rafael Santos de Almeida</b><br>
       <i>Sr. Solutions Engineer · Databricks</i>
     </td>
   </tr>
