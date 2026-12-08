@@ -45,8 +45,8 @@ transcreve as ligações; depois as funções de IA estruturam cada atendimento:
   **sempre ligado** (`whisper_sempre_ligado: true`), sem esperar (ele sobe enquanto as outras etapas rodam).
 - Etapa **9** (`setup/05a_sac_voz`): espera o endpoint ficar pronto, transcreve as 6 ligações de `audios_sac/` e cria
   `atendimentos_voz` (que o Genie passa a usar).
-- Roda em **CPU** (padrão). Para áudios longos dá para usar `whisper_compute: GPU_SMALL`, se o workspace tiver GPU no
-  Model Serving. Precisa de saída para o Hugging Face no momento da instalação. Se algo faltar, as etapas são puladas e
+- Roda em **GPU_SMALL** (padrão, `whisper_compute`); se o workspace não tiver GPU no Model Serving, cai para CPU.
+  Ao mudar o `whisper_compute`, rode o `setup/02b_whisper` de novo: ele troca o compute do endpoint existente. Precisa de saída para o Hugging Face no momento da instalação. Se algo faltar, as etapas são puladas e
   o App segue igual.
 
 **No App: marque Admin no topo → Estúdio → SAC por voz** (a aba só aparece quando o Whisper e a tabela existem; no modo admin

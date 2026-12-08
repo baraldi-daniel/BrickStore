@@ -215,9 +215,10 @@ DESCRICAO = f"{MARCA} — loja de departamentos fictícia com Detetive de Produt
 # Autorização de usuário: o App age EM NOME de quem está usando só para criar o evento "Chega hoje" no
 # Google Calendar dessa pessoa (conector MCP system.ai.google_calendar do Unity Gateway). Se o workspace
 # recusar o escopo, a reserva publica sem ele (o botão de agenda usa link/.ics).
-ESCOPOS_USUARIO = ["ai-gateway"] + (["catalog.connections"] if GCAL_CONEXAO else [])   # conector MCP + conexão do Google Calendar
+ESCOPOS_USUARIO = ["ai-gateway"] + (["model-serving", "catalog.connections"] if GCAL_CONEXAO else [])   # conector MCP + conexão do Google Calendar
 corpo_app = {"name": APP_NAME, "description": DESCRICAO, "resources": recursos, "user_api_scopes": ESCOPOS_USUARIO}
-print(f"App {APP_NAME}:", app_publicar(w, corpo_app, {k: v for k, v in corpo_app.items() if k != "user_api_scopes"}),
+print(f"App {APP_NAME}:", app_publicar(w, corpo_app, [{**corpo_app, "user_api_scopes": ["ai-gateway"]},
+                                {k: v for k, v in corpo_app.items() if k != "user_api_scopes"}]),
       "(o compute do App leva ~2-4 min para subir)")
 
 

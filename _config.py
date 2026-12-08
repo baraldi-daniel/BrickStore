@@ -49,7 +49,7 @@ CFG = {"catalog": "brickstore", "schema": "varejo", "app_name": "brickstore", "m
        "roteador_destino_a": "system.ai.llama-4-maverick", "roteador_destino_a_pct": "50",
        "roteador_destino_b": "system.ai.qwen3-next-80b-a3b-instruct", "roteador_destino_b_pct": "50",
        "roteador_fallback": "system.ai.gpt-oss-120b", "enterprise": "false",
-       "whisper_modelo": "openai/whisper-large-v3-turbo", "whisper_compute": "CPU", "whisper_sempre_ligado": "true"}
+       "whisper_modelo": "openai/whisper-large-v3-turbo", "whisper_compute": "GPU_SMALL", "whisper_sempre_ligado": "true"}
 CFG.update({k: v for k, v in _ler_config(f"{REPO_FS}/config.yaml").items() if v != "" or k == "warehouse_id"})
 
 # Widgets: mostram o config.yaml e permitem trocar um valor só nesta execução
@@ -133,7 +133,7 @@ def estado_ler(chave: str) -> str | None:
 def app_publicar(w, corpo: dict, alternativa: dict | None = None) -> str:
     """Cria ou atualiza um Databricks App (REST). Não mexe em App de OUTRA pessoa com o mesmo nome (workspace
     compartilhado): pede outro app_name. Se a criação falhar por limite de Apps (ex.: 3 no workspace gratuito),
-    espera uma vaga por até 3 min. `alternativa`: corpo reserva (ex.: sem user_api_scopes) se o principal for recusado."""
+    espera uma vaga por até 3 min. `alternativa`: corpo reserva, ou lista de reservas em ordem (ex.: menos user_api_scopes), se o principal for recusado."""
     import time as _t
     nome = corpo["name"]
     try:
@@ -153,13 +153,15 @@ def app_publicar(w, corpo: dict, alternativa: dict | None = None) -> str:
 
     for tentativa in range(12):
         try:
-            try:
-                chamar(corpo)
-            except Exception as e:
-                if not alternativa or limite(e):
-                    raise
-                print("⚠️ configuração recusada, usando a reserva:", str(e)[:160])
-                chamar(alternativa)
+            reservas = alternativa if isinstance(alternativa, list) else ([alternativa] if alternativa else [])
+            for i, b in enumerate([corpo] + reservas):   # tenta o corpo e depois cada reserva, em ordem
+                try:
+                    chamar(b)
+                    break
+                except Exception as e:
+                    if i == len(reservas) or limite(e):
+                        raise
+                    print("⚠️ configuração recusada, usando a reserva:", str(e)[:160])
             return "atualizado" if atual else "criado"
         except Exception as e:
             if atual or not limite(e):

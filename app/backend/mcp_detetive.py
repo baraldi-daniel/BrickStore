@@ -553,7 +553,7 @@ def _criar_na_agenda(ctx: Context | None, ev: dict) -> dict:
         return {"erro": "conexão do Google Calendar não configurada neste App (rode o setup/06b_app_mcp)"}
     token = _token_do_usuario(ctx)
     if not token:
-        return {"erro": "sem o login do usuário: o App MCP precisa da autorização de usuário (escopo catalog.connections)"}
+        return {"erro": "sem o login do usuário: o App MCP precisa da autorização de usuário (escopos model-serving e catalog.connections)"}
     try:
         dados = _rodar(AG._conexao_calendar(token, ev))
         return {"criado": True, "evento_link": dados.get("htmlLink"), "id": dados.get("id"), "titulo": ev["titulo"],

@@ -104,7 +104,7 @@ algo só numa execução.
 | `warehouse_id` | vazio | Vazio = usa o primeiro SQL warehouse serverless do workspace. |
 | `enterprise` | `false` | `true` liga o **SAC por voz com Whisper** (só workspace corporativo). Com `false`, o App funciona igual, sem essa parte. |
 | `whisper_modelo` | `openai/whisper-large-v3-turbo` | Modelo do Hugging Face servido no endpoint `<app_name>-whisper`. |
-| `whisper_compute` | `CPU` | `CPU` (padrão, mais barato) ou `GPU_SMALL` (mais rápido em áudios longos). |
+| `whisper_compute` | `GPU_SMALL` | `GPU_SMALL` (padrão, transcrição rápida; sem GPU no workspace, cai para CPU) ou `CPU` (mais barato, mais lento). Ao mudar, rode o `setup/02b_whisper` de novo: ele troca o compute do endpoint. |
 | `whisper_sempre_ligado` | `true` | `true`: o endpoint fica sempre pronto (a fala transcreve na hora; cobra enquanto o endpoint existir). `false`: *scale to zero* (mais barato; depois de ocioso, a 1ª fala espera alguns minutos). |
 
 O notebook é **idempotente**: dá para rodar de novo à vontade. Para apagar tudo, use `99_limpar_ambiente`.

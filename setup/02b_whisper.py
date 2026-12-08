@@ -20,7 +20,7 @@
 # MAGIC
 # MAGIC - Só roda com **`enterprise: true`** no `config.yaml`. Com `false` (padrão) a etapa é pulada e o App funciona igual,
 # MAGIC   só sem a aba *SAC por voz*.
-# MAGIC - Roda em **CPU** (padrão, `whisper_compute: CPU`); `GPU_SMALL` fica mais rápido em áudios longos.
+# MAGIC - Roda em **GPU_SMALL** (padrão, `whisper_compute: GPU_SMALL`); `CPU` é mais barato e mais lento.
 # MAGIC - O endpoint é criado **sem esperar** (leva alguns minutos para subir) enquanto as próximas etapas rodam.
 # MAGIC   A etapa `05a_sac_voz` espera ficar pronto e transcreve as ligações.
 # MAGIC - Tolerante: se a GPU pedida não existir, cai para CPU; se nada der, a etapa é pulada (o App segue igual).
@@ -93,7 +93,7 @@ if ENTERPRISE:
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ### 2) Endpoint `<app_name>-whisper` (CPU por padrão; sempre ligado, ou scale to zero com `whisper_sempre_ligado: false`; sem esperar)
+# MAGIC ### 2) Endpoint `<app_name>-whisper` (GPU_SMALL por padrão; sempre ligado, ou scale to zero com `whisper_sempre_ligado: false`; sem esperar)
 
 # COMMAND ----------
 
@@ -109,16 +109,28 @@ if VERSAO_WHISPER:
         WHISPER_OK = True
         estado_gravar("whisper_endpoint", WHISPER_ENDPOINT_NOME)
         print(f"↻ endpoint {WHISPER_ENDPOINT_NOME} já serve {NOME_MODELO_WHISPER} v{VERSAO_WHISPER}")
-        # mudou whisper_sempre_ligado no config.yaml: ajusta só o scale to zero, mantendo o resto
+        # mudou whisper_compute (CPU ↔ GPU_SMALL) ou whisper_sempre_ligado no config.yaml: atualiza o endpoint
         ents = (existente.get("config") or {}).get("served_entities") or []
-        if any(bool(e.get("scale_to_zero_enabled")) == WHISPER_SEMPRE_LIGADO for e in ents):
-            try:
-                novo = {"served_entities": [{k: e[k] for k in ("name", "entity_name", "entity_version", "workload_type", "workload_size") if e.get(k)}
-                                            | {"scale_to_zero_enabled": not WHISPER_SEMPRE_LIGADO} for e in ents]}
-                w.api_client.do("PUT", f"/api/2.0/serving-endpoints/{WHISPER_ENDPOINT_NOME}/config", body=novo)
-                print("   ajustado: " + ("sempre ligado (sem scale to zero)" if WHISPER_SEMPRE_LIGADO else "scale to zero"))
-            except Exception as e:
-                print("   ⚠️ não consegui ajustar o scale to zero (segue como está):", str(e)[:160])
+        tipo_atual = str((ents[0] if ents else {}).get("workload_type") or "CPU").upper()
+        muda_tipo = tipo_atual != WHISPER_COMPUTE
+        muda_zero = any(bool(e.get("scale_to_zero_enabled")) == WHISPER_SEMPRE_LIGADO for e in ents)
+        if muda_tipo or muda_zero:
+            opcoes = ([(WHISPER_COMPUTE, "Small" if WHISPER_COMPUTE != "CPU" else "Medium")] + ([("CPU", "Medium")] if WHISPER_COMPUTE != "CPU" else [])
+                      if muda_tipo else [(tipo_atual, (ents[0] if ents else {}).get("workload_size") or "Medium")])
+            for carga, tamanho in opcoes:
+                novo = {"served_entities": [{"name": (ents[0] if ents else {}).get("name") or "whisper", "entity_name": NOME_MODELO_WHISPER,
+                                             "entity_version": str(VERSAO_WHISPER), "workload_type": carga, "workload_size": tamanho,
+                                             "scale_to_zero_enabled": not WHISPER_SEMPRE_LIGADO}]}
+                try:
+                    w.api_client.do("PUT", f"/api/2.0/serving-endpoints/{WHISPER_ENDPOINT_NOME}/config", body=novo)
+                    print(f"   atualizando: {tipo_atual} → {carga} {tamanho}, "
+                          + ("sempre ligado" if WHISPER_SEMPRE_LIGADO else "scale to zero")
+                          + " (o endpoint troca em segundo plano, ~10-20 min com GPU; o antigo atende até lá)")
+                    break
+                except Exception as e:
+                    print(f"   • {carga}: {str(e)[:160]}")
+        else:
+            print(f"   compute: {tipo_atual} ({'sempre ligado' if WHISPER_SEMPRE_LIGADO else 'scale to zero'}), como no config.yaml")
     else:
         # config.yaml → whisper_compute: CPU (padrão, mais barato) ou GPU_SMALL; se a GPU não existir, cai para CPU
         opcoes = [("CPU", "Medium")] if WHISPER_COMPUTE == "CPU" else [(WHISPER_COMPUTE, "Small"), ("CPU", "Medium")]

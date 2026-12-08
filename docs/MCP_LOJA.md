@@ -63,7 +63,7 @@ Toda imagem enviada pelo App fica arquivada em `/Volumes/<catalog>/<schema>/midi
 
 As duas de **agenda** usam a conexão HTTP `<app>_google_calendar` do Unity Catalog (login Google gerenciado pela
 Databricks, OAuth por usuário, escopo `calendar.events`), criada pelo `setup/06_app`. O App MCP recebe o login de quem
-chamou (autorização de usuário com o escopo `catalog.connections`) e cria o evento como essa pessoa.
+chamou (autorização de usuário com os escopos `model-serving` e `catalog.connections`; o proxy de conexões exigiria `all-apis`, que App não pode ter) e cria o evento como essa pessoa.
 
 ## Usando o MCP
 

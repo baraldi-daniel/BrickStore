@@ -129,7 +129,7 @@ corpo_mcp = {"name": MCP_APP, "resources": recursos_mcp,
              "description": f"{MARCA} · Servidor MCP da Loja: Detetive de Produtos (busca visual), busca semântica, "
                             "quem comprou também comprou, recomendação ML, pós-venda e agenda (Google Calendar)."}
 if GCAL_CONEXAO_MCP:   # o MCP cria o evento COMO quem chamou (Playground, Genie): precisa do login do usuário
-    corpo_mcp["user_api_scopes"] = ["catalog.connections"]
+    corpo_mcp["user_api_scopes"] = ["model-serving", "catalog.connections"]
 print(f"App {MCP_APP}:", app_publicar(w, corpo_mcp, {k: v for k, v in corpo_mcp.items() if k != "user_api_scopes"}),
       "(o compute leva ~2-4 min para subir)")
 

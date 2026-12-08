@@ -254,10 +254,10 @@ async def _conexao_calendar(token: str, ev: dict) -> dict:
     cab = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     erros = []
     async with httpx.AsyncClient(timeout=40) as c:
-        tentativas = [
-            ("proxy", f"{host}/api/2.0/unity-catalog/connections/{CONEXAO_GCAL}/proxy{caminho}", evento),
+        tentativas = [   # 1º external-function (aceita o login do App, escopo model-serving); o proxy exige all-apis
             ("external-function", f"{host}/api/2.0/external-function",
              {"connection_name": CONEXAO_GCAL, "method": "POST", "path": caminho, "json": json.dumps(evento)}),
+            ("proxy", f"{host}/api/2.0/unity-catalog/connections/{CONEXAO_GCAL}/proxy{caminho}", evento),
         ]
         for nome, url, corpo in tentativas:
             r = await c.post(url, headers=cab, json=corpo)
@@ -335,6 +335,15 @@ async def agendar_entrega(pedido_id: str, cliente_id: str | None, token_usuario:
             base["erro_mcp"] = f"ferramentas do conector: {e}"[:400]
         except Exception as e:
             log.warning("Google Calendar via MCP falhou: %s", str(e)[:600])
+            if CONEXAO_GCAL:     # o conector falhou (formato, login, permissão): tenta pela conexão HTTP do Unity Catalog
+                try:
+                    dados = await _conexao_calendar(token_usuario, ev)
+                    return {**base, "criado": True, "via": f"conexão {CONEXAO_GCAL}", "evento_link": dados.get("htmlLink"),
+                            "detalhe": {k: dados.get(k) for k in ("id", "htmlLink", "summary", "start")}}
+                except PrecisaLogin as pl:
+                    base["login_conector"] = pl.url
+                except Exception as e2:
+                    log.warning("Google Calendar via conexão %s também falhou: %s", CONEXAO_GCAL, str(e2)[:400])
             msg = str(e)
             if ("403" in msg or "401" in msg) and "ai-gateway" not in _escopos(token_usuario):
                 base["aviso"] = ("Seu login no App ainda não tem a permissão «ai-gateway». Se o admin já adicionou o escopo "
