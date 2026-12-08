@@ -103,8 +103,8 @@ algo só numa execução.
 | `vs_endpoint` | `brickstore_vs` | Criado se não existir; só se o workspace **não permitir** criar (limite de 1) reaproveita um existente. |
 | `warehouse_id` | vazio | Vazio = usa o primeiro SQL warehouse serverless do workspace. |
 | `enterprise` | `false` | `true` liga o **SAC por voz com Whisper** (só workspace corporativo). Com `false`, o App funciona igual, sem essa parte. |
-| `whisper_modelo` | `openai/whisper-large-v3-turbo` | Modelo do Hugging Face servido no endpoint `<app_name>-whisper`. |
-| `whisper_compute` | `GPU_SMALL` | `GPU_SMALL` (padrão, transcrição rápida; sem GPU no workspace, cai para CPU) ou `CPU` (mais barato, mais lento). Ao mudar, rode o `setup/02b_whisper` de novo: ele troca o compute do endpoint. |
+| `whisper_modelo` | `dropbox-dash/faster-whisper-large-v3-turbo` | Whisper large-v3-turbo no formato do **faster-whisper** (CTranslate2), servido no endpoint `<app_name>-whisper`. |
+| `whisper_compute` | `CPU` | `CPU` (padrão: faster-whisper em int8, rápido e sem GPU) ou `GPU_SMALL` (se o workspace tiver GPU no Model Serving; senão cai para CPU). Ao mudar, rode o `setup/02b_whisper` de novo. |
 | `whisper_sempre_ligado` | `true` | `true`: o endpoint fica sempre pronto (a fala transcreve na hora; cobra enquanto o endpoint existir). `false`: *scale to zero* (mais barato; depois de ocioso, a 1ª fala espera alguns minutos). |
 
 O notebook é **idempotente**: dá para rodar de novo à vontade. Para apagar tudo, use `99_limpar_ambiente`.

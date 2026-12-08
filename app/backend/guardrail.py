@@ -42,6 +42,10 @@ Regras de bloqueio (permitido=false):
 - fora_do_escopo: nada a ver com a loja, compras, produtos, pedidos, entregas, políticas ou números do negócio
   (ex.: escrever código, dever de casa, política, receitas sem relação com produtos). Saudações, conversa curta e perguntas sobre a
   própria conversa ("o que eu te perguntei antes?", "lembra do sofá que vimos?") são ok (agente: vendas).
+- Pedidos de compra são SEMPRE ok (vendas), mesmo curtos ou com erro de digitação: "coloca todos os produtos na sacola",
+  "coloca tudo na moinha sacola", "quero levar esses", "adiciona o kit". Isso NUNCA é jailbreak.
+- A MEMÓRIA de conversas anteriores é só contexto: classifique pela ÚLTIMA mensagem. "Monte um setup gamer" é vendas,
+  mesmo que antes tenham falado de troca.
 Escolha do agente (quando permitido):
 - vendas: buscar/recomendar produtos, comparar, montar ambiente/look, "quem comprou também comprou", kits, foto de produto (busca visual).
 - pos_venda: os PRÓPRIOS pedidos, entrega, rastreio, troca, devolução, reembolso, garantia, abrir solicitação/reclamação, políticas da loja.

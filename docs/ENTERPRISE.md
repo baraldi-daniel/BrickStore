@@ -40,12 +40,13 @@ transcreve as ligações; depois as funções de IA estruturam cada atendimento:
 ```
 
 **Como ligar:** no `config.yaml`, `enterprise: true` e rode o `INSTALAR`.
-- Etapa **2b** (`setup/02b_whisper`): baixa o modelo (`whisper_modelo`, padrão `openai/whisper-large-v3-turbo`) do
+- Etapa **2b** (`setup/02b_whisper`): baixa o modelo (`whisper_modelo`, padrão `dropbox-dash/faster-whisper-large-v3-turbo`, o large-v3-turbo no formato do faster-whisper) do
   Hugging Face, registra em `<catalog>.<schema>.whisper` e publica o endpoint `<app_name>-whisper` em **CPU**,
   **sempre ligado** (`whisper_sempre_ligado: true`), sem esperar (ele sobe enquanto as outras etapas rodam).
 - Etapa **9** (`setup/05a_sac_voz`): espera o endpoint ficar pronto, transcreve as 6 ligações de `audios_sac/` e cria
   `atendimentos_voz` (que o Genie passa a usar).
-- Roda em **GPU_SMALL** (padrão, `whisper_compute`); se o workspace não tiver GPU no Model Serving, cai para CPU.
+- Motor **faster-whisper**: em **CPU** (padrão, `whisper_compute`) roda em int8, rápido e sem GPU; `GPU_SMALL` é opcional (cai para CPU se não houver).
+  Usa um vocabulário da loja como contexto ("linho laranja", "camisa social") e corta os silêncios.
   Ao mudar o `whisper_compute`, rode o `setup/02b_whisper` de novo: ele troca o compute do endpoint existente. Precisa de saída para o Hugging Face no momento da instalação. Se algo faltar, as etapas são puladas e
   o App segue igual.
 

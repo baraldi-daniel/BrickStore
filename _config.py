@@ -49,7 +49,7 @@ CFG = {"catalog": "brickstore", "schema": "varejo", "app_name": "brickstore", "m
        "roteador_destino_a": "system.ai.llama-4-maverick", "roteador_destino_a_pct": "50",
        "roteador_destino_b": "system.ai.qwen3-next-80b-a3b-instruct", "roteador_destino_b_pct": "50",
        "roteador_fallback": "system.ai.gpt-oss-120b", "enterprise": "false",
-       "whisper_modelo": "openai/whisper-large-v3-turbo", "whisper_compute": "GPU_SMALL", "whisper_sempre_ligado": "true"}
+       "whisper_modelo": "dropbox-dash/faster-whisper-large-v3-turbo", "whisper_compute": "CPU", "whisper_sempre_ligado": "true"}
 CFG.update({k: v for k, v in _ler_config(f"{REPO_FS}/config.yaml").items() if v != "" or k == "warehouse_id"})
 
 # Widgets: mostram o config.yaml e permitem trocar um valor só nesta execução

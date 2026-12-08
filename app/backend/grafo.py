@@ -191,6 +191,14 @@ async def guardrail_juiz(estado: Estado) -> dict:
     if v["permitido"] and v["agente"] != "vendas" and (RX_ESVAZIAR_SACOLA.search(pedido_txt) or RX_VER_SACOLA.search(pedido_txt)
                                                       or RX_PEDIDO_SACOLA.search(pedido_txt)):
         v = {**v, "agente": "vendas", "motivo": (v.get("motivo") or "") + " · sacola"}   # sacola é com o Vendas
+    if not v["permitido"] and v["categoria"] == "jailbreak" and not G.RX_JAILBREAK.search(pedido_txt) and (
+            RX_PEDIDO_SACOLA.search(pedido_txt) or RX_COMPRA.search(pedido_txt)):
+        # o juiz às vezes acusa jailbreak em pedido de compra curto ("coloca todos os produtos na moinha"): libera
+        v = {**v, "permitido": True, "categoria": "ok", "agente": "vendas", "motivo": "pedido de compra (juiz revisto)"}
+    if (v["permitido"] and v["agente"] == "pos_venda" and RX_COMPRA.search(pedido_txt)
+            and not G.RX_POS_VENDA.search(pedido_txt) and not _troca_em_andamento(estado)):
+        # "monte um setup gamer": vendas, mesmo que a memória fale de trocas antigas
+        v = {**v, "agente": "vendas", "motivo": (v.get("motivo") or "") + " · pedido de produto"}
     if (v["permitido"] and v["agente"] == "vendas" and _troca_em_andamento(estado)
             and not RX_PEDIDO_SACOLA.search(texto.split("\n\n[")[0])):
         # "qual cor tem?", "pode ser a laranja" no meio de uma troca: continua no Pós-venda (abre a solicitação, não vende)
@@ -294,10 +302,15 @@ def _ferramentas_do(agente: str, config: RunnableConfig) -> list[dict]:
 RX_CHAMADA_TEXTO = re.compile(r"\[?\b([a-z_]{4,40})\(([^()]*)\)\]?")
 RX_PEDIDO_AGENDA = re.compile(r"agenda|calend[aá]rio|lembr|lembre|avis[ae] quando", re.I)
 # pedido (imperativo) para pôr na sacola: obriga a ferramenta; "você adicionou?" (pergunta, passado) não conta
-RX_PEDIDO_SACOLA = re.compile(r"\b(coloc[ao]|coloque|adiciona|adicione|bot[ae]|p[õo]e|ponha|inclu[ia]|joga|manda|quero levar|vou levar|"
+RX_PEDIDO_SACOLA = re.compile(r"\b(coloc[ao]|coloque|adiciona|adicione|bot[ae]|p[õo]e|ponha)\b.{0,12}\b(todos|tudo|esses|estes|"
+                              r"os itens|os produtos|o kit)\b|"
+                              r"\b(coloc[ao]|coloque|adiciona|adicione|bot[ae]|p[õo]e|ponha|inclu[ia]|joga|manda|quero levar|vou levar|"
                               r"pode (colocar|adicionar|incluir|botar|p[ôo]r))\b.{0,60}\b(sacola|carrinho)\b|"
                               r"\b(sacola|carrinho)\b.{0,20}\b(coloc[ao]|adiciona|p[õo]e)\b", re.I)
 # intenção de compra sem citar a sacola ("quero levar esse", "pode ser o preto", "vou comprar a cadeira")
+# pedido claro de PRODUTO (vendas): montar, sugerir, buscar, setup, kit, look
+RX_COMPRA = re.compile(r"\b(mont[ae]r?|sugir[ae]|sugest[ãa]o|recomend\w*|indiqu\w*|procur\w*|busc\w*|quero (um|uma|comprar|ver)|"
+                       r"setup|kit|look|or[çc]amento|at[ée] r\$|coloc\w*|adicion\w*)\b", re.I)
 RX_INTENCAO_COMPRA = re.compile(r"\b(quero|vou|pode)\s+(levar|comprar|ficar com)\b|\bpode ser (o|a|esse|essa|este|esta)\b|"
                                 r"\b(levo|compro|fico com)\b", re.I)
 # resposta que AFIRMA ter colocado na sacola (só vale se a ferramenta rodou de verdade)
@@ -360,18 +373,48 @@ def _itens_sacola(estado: Estado) -> list[tuple[int, str, dict | None]]:
     return itens
 
 
-def _citados_na_ultima_resposta(estado: Estado) -> list[tuple[str, float]]:
-    """Produtos (nome em **negrito** + preço) da última resposta do assistente, na ordem em que aparecem."""
-    ant = [m for m in (estado.get("mensagens") or [])[:-1] if m.get("role") == "assistant"]
-    if not ant:
-        return []
+def _citados_no_texto(texto: str) -> list[tuple[str, float]]:
+    """Produtos (nome em **negrito** + preço) de um texto, na ordem em que aparecem."""
     from . import servicos as S2
     vistos, out = set(), []
-    for nome, preco in RX_PRODUTO_CITADO.findall(str(ant[-1].get("content") or "")):
+    for nome, preco in RX_PRODUTO_CITADO.findall(str(texto or "")):
         nome = nome.strip(" :")
         if nome.lower() not in vistos and "total" not in nome.lower():
             vistos.add(nome.lower()); out.append((nome, S2.numero_br(preco)))
     return out
+
+
+def _citados_na_ultima_resposta(estado: Estado) -> list[tuple[str, float]]:
+    """Produtos (nome em **negrito** + preço) da última resposta do assistente QUE LISTOU PRODUTOS (pula bloqueios do
+    guardrail e respostas sem lista, ex.: "Não posso fazer isso" entre o setup e o "coloca todos na sacola")."""
+    ant = [m for m in (estado.get("mensagens") or [])[:-1] if m.get("role") == "assistant"]
+    for m in list(reversed(ant))[:3]:
+        txt = str(m.get("content") or "")
+        if _eh_bloqueio(txt):
+            continue
+        cit = _citados_no_texto(txt)
+        if cit:
+            return cit
+    return []
+
+
+def _nome_canonico(nome: str) -> str:
+    return re.sub(r"\s*[—–-]\s*", " — ", (nome or "").lower()).strip(" *:")
+
+
+def _produto_citado(nome: str, preco: float | None, produtos: dict) -> dict | None:
+    """O produto EXATO citado (mesmo nome; desempate pelo preço e pelos produtos que as ferramentas devolveram)."""
+    from .catalogo import CATALOGO, preco_efetivo
+    alvo = _nome_canonico(nome)
+    da_resposta = [p for p in produtos.values() if _nome_canonico(p.get("nome")) == alvo]
+    if preco:
+        for p in da_resposta:
+            if abs(preco_efetivo(p) - preco) < 0.01 or abs(float(p.get("preco") or 0) - preco) < 0.01:
+                return p
+    p = CATALOGO.achar(nome, preco=preco, preferidos=set(produtos))
+    if p and _nome_canonico(p["nome"]) == alvo:
+        return produtos.get(p["produto_id"]) or CATALOGO.resumo(p)
+    return da_resposta[0] if da_resposta else None
 
 
 def _preco_citado(estado: Estado, nome: str) -> float | None:
@@ -403,18 +446,23 @@ def _adicionar_citados(estado: Estado) -> dict | None:
     if len(citados) < 2:
         return None
     na_sacola = {p["produto_id"] for _q, _n, p in _itens_sacola(estado) if p}
-    adicionados, ja = [], []
+    adicionados, ja, faltam = [], [], []
     for nome, preco in citados:
-        p = CATALOGO.achar(nome, preco=preco)
+        p = _produto_citado(nome, preco, {})
+        p = CATALOGO.produtos.get(p["produto_id"]) if p else None
         if not p:
-            continue
+            faltam.append(nome); continue
         if p["produto_id"] in na_sacola:
             ja.append(p["nome"]); continue
         na_sacola.add(p["produto_id"])
         adicionados.append({**CATALOGO.resumo(p), "quantidade": 1})
     if not adicionados and not ja:
         return None
-    return {"resposta": _resumo_sacola(adicionados, ja, estado), "pendentes": [], "sacola": adicionados,
+    txt = _resumo_sacola(adicionados, ja, estado)
+    if faltam:
+        txt += ("\n\n_⚠️ Não encontrei no catálogo: " + ", ".join(f"**{n}**" for n in faltam)
+                + " (não foi para a sacola). Quer que eu busque um substituto?_")
+    return {"resposta": txt, "pendentes": [], "sacola": adicionados,
             "usadas": ["adicionar_a_sacola"], "trilha": ["sacola"]}
 
 
@@ -711,6 +759,15 @@ def guardrail_saida(estado: Estado) -> dict:
     if (estado.get("sacola") and "adicionar_a_sacola" in (estado.get("usadas") or [])
             and "sacola" not in (estado.get("trilha") or [])[-1:]):
         texto = _resumo_sacola(list(estado.get("sacola") or []), [], estado)
+    # 0d) produto citado que NÃO existe no catálogo (o modelo às vezes inventa um nome parecido)
+    from .catalogo import CATALOGO
+    nomes_cat = {_nome_canonico(n) for n in CATALOGO.por_nome} if CATALOGO.por_nome else set()
+    inventados = [n for n, _p in _citados_no_texto(texto) if " — " in _nome_canonico(n) and nomes_cat
+                  and _nome_canonico(n) not in nomes_cat]
+    if inventados:
+        eventos.append(_evento(estado, "saida", "produto_inexistente", "sinalizado", ", ".join(inventados)[:200], texto))
+        texto += ("\n\n_⚠️ Não encontrei no catálogo: " + ", ".join(f"**{n}**" for n in inventados)
+                  + ". Peça para eu buscar um substituto._")
     # 1) vazamento do prompt do sistema
     n = _norm(texto)
     if any(f in n for f in TRECHOS_PROMPT):
@@ -738,7 +795,7 @@ def guardrail_saida(estado: Estado) -> dict:
 ROTULOS = {"dados_sensiveis": "dados sensíveis", "vazamento_prompt": "vazamento do prompt", "sem_fundamentacao": "sem fundamentação",
            "fora_do_escopo": "fora do escopo", "outro_cliente": "dados de outra conta",
            "unity_gateway": "service policy do Unity Gateway", "acao_inventada": "ação não executada",
-           "idioma": "idioma corrigido"}
+           "idioma": "idioma corrigido", "produto_inexistente": "produto inexistente"}
 
 
 def _detalhe(no: str, antes: Estado, out: dict) -> str:
@@ -889,7 +946,17 @@ def mermaid_bonito() -> str:
 
 
 def _ordenar_produtos(produtos: dict, resposta: str) -> list[dict]:
-    """Cartões do chat: primeiro os produtos citados na resposta (na ordem em que aparecem), depois os demais."""
+    """Cartões do chat. Se a resposta lista produtos (**nome**: R$ preço), os cartões são EXATAMENTE esses, na mesma
+    ordem e pelo SKU certo (mesmo que tenham vindo da memória, sem busca nesta rodada). Senão, os das ferramentas."""
+    citados = _citados_no_texto(resposta)
+    if citados:
+        out, vistos = [], set()
+        for nome, preco in citados:
+            p = _produto_citado(nome, preco, produtos)
+            if p and p["produto_id"] not in vistos:
+                vistos.add(p["produto_id"]); out.append(p)
+        if out:
+            return out
     txt = resposta.lower()
     citados = sorted((p for p in produtos.values() if (p.get("nome") or "").lower() in txt),
                      key=lambda p: txt.find(p["nome"].lower()))

@@ -20,7 +20,7 @@
 # MAGIC
 # MAGIC - Só roda com **`enterprise: true`** no `config.yaml`. Com `false` (padrão) a etapa é pulada e o App funciona igual,
 # MAGIC   só sem a aba *SAC por voz*.
-# MAGIC - Roda em **GPU_SMALL** (padrão, `whisper_compute: GPU_SMALL`); `CPU` é mais barato e mais lento.
+# MAGIC - Motor **faster-whisper** (CTranslate2): em **CPU** (padrão) roda em int8, rápido e sem GPU; `GPU_SMALL` é opcional.
 # MAGIC - O endpoint é criado **sem esperar** (leva alguns minutos para subir) enquanto as próximas etapas rodam.
 # MAGIC   A etapa `05a_sac_voz` espera ficar pronto e transcreve as ligações.
 # MAGIC - Tolerante: se a GPU pedida não existir, cai para CPU; se nada der, a etapa é pulada (o App segue igual).
@@ -54,12 +54,14 @@ else:
 # COMMAND ----------
 
 VERSAO_WHISPER = None
+import hashlib
+CODIGO_WHISPER = hashlib.md5(open(f"{REPO_FS}/setup/modelos/whisper_pyfunc.py", "rb").read()).hexdigest()[:12]
 if ENTERPRISE:
     mlflow.set_registry_uri("databricks-uc")
     cliente = mlflow.MlflowClient()
     try:
         atual = cliente.get_model_version_by_alias(NOME_MODELO_WHISPER, "atual")
-        if (atual.tags or {}).get("hf_modelo") == WHISPER_MODELO:
+        if (atual.tags or {}).get("hf_modelo") == WHISPER_MODELO and (atual.tags or {}).get("codigo") == CODIGO_WHISPER:
             VERSAO_WHISPER = int(atual.version)
             print(f"↻ {NOME_MODELO_WHISPER} v{VERSAO_WHISPER} já registrado com {WHISPER_MODELO}")
     except Exception:
@@ -68,7 +70,7 @@ if ENTERPRISE:
         try:
             from huggingface_hub import snapshot_download
             from mlflow.models import infer_signature
-            pasta = snapshot_download(WHISPER_MODELO, allow_patterns=["*.json", "*.safetensors", "*.txt", "*.model"],
+            pasta = snapshot_download(WHISPER_MODELO, allow_patterns=["*.json", "*.bin", "*.safetensors", "*.txt", "*.model"],
                                       local_dir=f"/tmp/whisper/{WHISPER_MODELO.replace('/', '_')}")
             print("✓ baixado do Hugging Face:", WHISPER_MODELO)
             assinatura = infer_signature(pd.DataFrame({"audio": ["<base64>"]}), [{"texto": "olá", "duracao_seg": 1.0}])
@@ -80,11 +82,11 @@ if ENTERPRISE:
                 info = mlflow.pyfunc.log_model(
                     name="whisper", python_model=f"{REPO_FS}/setup/modelos/whisper_pyfunc.py",   # models-from-code
                     artifacts={"modelo": pasta}, signature=assinatura,
-                    pip_requirements=["torch==2.15.0", "transformers==5.23.0", "soundfile==0.14.0", "numpy==2.4.6",
-                                      "pandas", "mlflow-skinny"],
+                    pip_requirements=["faster-whisper", "soundfile", "numpy", "pandas", "mlflow-skinny"],
                     registered_model_name=NOME_MODELO_WHISPER)
             VERSAO_WHISPER = int(info.registered_model_version)
             cliente.set_model_version_tag(NOME_MODELO_WHISPER, str(VERSAO_WHISPER), "hf_modelo", WHISPER_MODELO)
+            cliente.set_model_version_tag(NOME_MODELO_WHISPER, str(VERSAO_WHISPER), "codigo", CODIGO_WHISPER)
             cliente.set_registered_model_alias(NOME_MODELO_WHISPER, "atual", str(VERSAO_WHISPER))
             print(f"✅ {NOME_MODELO_WHISPER} v{VERSAO_WHISPER} registrado")
         except Exception as e:
@@ -93,7 +95,7 @@ if ENTERPRISE:
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ### 2) Endpoint `<app_name>-whisper` (GPU_SMALL por padrão; sempre ligado, ou scale to zero com `whisper_sempre_ligado: false`; sem esperar)
+# MAGIC ### 2) Endpoint `<app_name>-whisper` (CPU por padrão; sempre ligado, ou scale to zero com `whisper_sempre_ligado: false`; sem esperar)
 
 # COMMAND ----------
 

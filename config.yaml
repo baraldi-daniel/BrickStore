@@ -39,8 +39,8 @@ roteador_fallback: system.ai.gpt-oss-120b
 
 # Extras do workspace corporativo (veja docs/ENTERPRISE.md)
 enterprise: false            # true = liga o SAC por voz com Whisper (endpoint de Model Serving próprio)
-whisper_modelo: openai/whisper-large-v3-turbo   # modelo do Hugging Face servido no endpoint <app_name>-whisper
-whisper_compute: GPU_SMALL   # GPU_SMALL (padrão, transcrição rápida; se a GPU não existir, cai para CPU) ou CPU (mais barato, mais lento)
+whisper_modelo: dropbox-dash/faster-whisper-large-v3-turbo   # Whisper large-v3-turbo no formato do faster-whisper (CTranslate2)
+whisper_compute: CPU         # CPU (padrão: faster-whisper em int8, rápido) ou GPU_SMALL (se o workspace tiver GPU no Model Serving)
 whisper_sempre_ligado: true  # true = endpoint sempre pronto (sem esperar acordar; cobra enquanto existir). false = scale to zero (mais barato; a 1ª fala depois de ocioso demora minutos)
 
 # Infraestrutura
