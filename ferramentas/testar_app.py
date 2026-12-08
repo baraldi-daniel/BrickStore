@@ -42,7 +42,7 @@ ok(d.get("compre_junto", {}).get("itens") and d.get("tambem_compraram") is not N
 mlp = g("/api/estudio/ml").json(); ok(mlp.get("disponivel"), "placar ML: " + str([(p["abordagem"][:22], p["hit_rate_10"]) for p in mlp.get("placar", [])]))
 tools = requests.post(U + "/mcp", headers={**H, "content-type": "application/json", "accept": "application/json, text/event-stream"},
                       json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).json()["result"]["tools"]
-ok(len(tools) == 11, f"MCP com {len(tools)} ferramentas")
+ok(len(tools) == 13, f"MCP com {len(tools)} ferramentas")
 det = post("/api/detetive", files={"imagem": ("tenis.jpg", FOTO, "image/jpeg")}, data={"quantidade": "4"}).json()
 ok(det.get("produtos"), "busca visual: " + str(det.get("laudo", {}).get("tipo")) + " · " + str(det.get("laudo", {}).get("veredito", det.get("detail", ""))[:80])
    + " | parecidos: " + str([p["nome"][:30] for p in det.get("produtos", [])][:4]))

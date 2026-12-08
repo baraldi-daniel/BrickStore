@@ -8,13 +8,13 @@
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC # 06b · App próprio do MCP "Detetive de Produtos" (`mcp-detetive-produtos`)
+# MAGIC # 06b · App próprio do MCP "Loja BrickStore" (`mcp-brickstore`)
 # MAGIC
 # MAGIC O App da loja já expõe o MCP em `/mcp`. Aqui publicamos o **mesmo servidor MCP** num **Databricks App só
 # MAGIC dele**, com nome começando por `mcp-`. É esse prefixo que faz o servidor aparecer no **AI Playground**:
 # MAGIC
 # MAGIC > **Playground** → escolha um modelo com *tools* (ex.: GPT OSS 120B ou Llama 4 Maverick) → **Tools** →
-# MAGIC > **Add tools** → aba **MCP Servers** → **Custom MCP Server** → `mcp-detetive-produtos` → **Save**
+# MAGIC > **Add tools** → aba **MCP Servers** → **Custom MCP Server** → `mcp-brickstore` → **Save**
 # MAGIC
 # MAGIC | Rota | O que é |
 # MAGIC |------|---------|
@@ -60,10 +60,20 @@ print("App MCP:", MCP_APP, "| warehouse:", WAREHOUSE_ID, "| vs:", VS_ENDPOINT, "
 
 # COMMAND ----------
 
-MCP_DEPLOY_DIR = f"/Workspace/Users/{USUARIO}/.mcp_detetive_app"
+MCP_DEPLOY_DIR = f"/Workspace/Users/{USUARIO}/.mcp_loja_app"
 if os.path.exists(MCP_DEPLOY_DIR):
     shutil.rmtree(MCP_DEPLOY_DIR)
 shutil.copytree(f"{REPO_FS}/app", MCP_DEPLOY_DIR, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".venv", "app.yaml"))
+
+# 📅 ferramentas de agenda do MCP: usam a conexão HTTP do Google Calendar que o setup/06_app cria (<app>_google_calendar)
+GCAL_CONEXAO_MCP, GCAL_PREFIXO_MCP = f"{APP_NAME.replace('-', '_')}_google_calendar", "/calendar/v3"
+try:
+    _c = w.api_client.do("GET", f"/api/2.1/unity-catalog/connections/{GCAL_CONEXAO_MCP}")
+    GCAL_PREFIXO_MCP = "" if "calendar/v3" in ((_c.get("options") or {}).get("base_path") or "") else "/calendar/v3"
+    print(f"📅 agenda no MCP: conexão {GCAL_CONEXAO_MCP}")
+except Exception:
+    GCAL_CONEXAO_MCP = ""
+    print("📅 agenda no MCP: sem a conexão do Google Calendar (rode o setup/06_app antes); as ferramentas de agenda avisam")
 
 MCP_APP_YAML = f"""command: ["python", "mcp_main.py"]
 env:
@@ -83,6 +93,10 @@ env:
     value: "{RECOMENDADOR}"
   - name: NB_WAREHOUSE_ID
     valueFrom: sql-warehouse
+  - name: NB_GCAL_CONEXAO
+    value: "{GCAL_CONEXAO_MCP}"
+  - name: NB_GCAL_PREFIXO
+    value: "{GCAL_PREFIXO_MCP}"
 """
 with open(f"{MCP_DEPLOY_DIR}/app.yaml", "w") as f:
     f.write(MCP_APP_YAML)
@@ -112,9 +126,12 @@ if RECOMENDADOR:
     recursos_mcp.append({"name": "recomendador", "serving_endpoint": {"name": RECOMENDADOR, "permission": "CAN_QUERY"}})
 
 corpo_mcp = {"name": MCP_APP, "resources": recursos_mcp,
-             "description": f"{MARCA} · Servidor MCP Detetive de Produtos: busca visual (foto → produtos parecidos), busca semântica, "
-                            "quem comprou também comprou, recomendação ML e pós-venda."}
-print(f"App {MCP_APP}:", app_publicar(w, corpo_mcp), "(o compute leva ~2-4 min para subir)")
+             "description": f"{MARCA} · Servidor MCP da Loja: Detetive de Produtos (busca visual), busca semântica, "
+                            "quem comprou também comprou, recomendação ML, pós-venda e agenda (Google Calendar)."}
+if GCAL_CONEXAO_MCP:   # o MCP cria o evento COMO quem chamou (Playground, Genie): precisa do login do usuário
+    corpo_mcp["user_api_scopes"] = ["catalog.connections"]
+print(f"App {MCP_APP}:", app_publicar(w, corpo_mcp, {k: v for k, v in corpo_mcp.items() if k != "user_api_scopes"}),
+      "(o compute leva ~2-4 min para subir)")
 
 
 def estado_mcp():
@@ -197,5 +214,5 @@ except Exception as e:
 
 print("✅ App MCP no ar:", MCP_APP_URL)
 print("   MCP:", MCP_URL)
-displayHTML(f'<a href="{MCP_APP_URL}" target="_blank" style="font-size:16px;font-weight:700">🔎 Abrir o MCP Detetive de Produtos →</a>'
+displayHTML(f'<a href="{MCP_APP_URL}" target="_blank" style="font-size:16px;font-weight:700">🔎 Abrir o MCP da Loja →</a>'
             f'<div style="margin-top:6px">Endpoint MCP: <code>{MCP_URL}</code></div>')

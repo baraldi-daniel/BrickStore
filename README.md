@@ -29,7 +29,7 @@ Você roda **um único notebook** (`INSTALAR`) e ganha um e-commerce completo co
 - 🔀 **Roteador de LLM no Unity Gateway**: 50% Llama 4 Maverick / 50% Qwen3-Next, **fallback** GPT OSS 120B e **inference table**.
 - 🧞 **Genie Agent** com os dados da loja **e** os conectores **Gmail, Google Calendar e Google Drive**. Ele analisa e age: cria Google Docs, rascunha e-mails e agenda reuniões.
 - 🧠 **Modelo de recomendação servido** num endpoint de **Model Serving** (`<app>-recomendador`, ex.: `brickstore-recomendador`), consultado pelo App em tempo real.
-- 🧩 **MCP como App próprio** (`mcp-detetive-produtos`): aparece no **AI Playground** e funciona com qualquer cliente MCP.
+- 🧩 **MCP como App próprio** (`mcp-brickstore`): aparece no **AI Playground** e funciona com qualquer cliente MCP.
 - 📅 **Agenda automática**: ao comprar, a chegada do pedido vai direto para o **Google Calendar** do cliente pelo MCP gerenciado `system.ai.google_calendar`, com o App agindo em nome do usuário.
 - 📊 **Dashboard de uso do AI Gateway**, publicado já apontando para o *seu* workspace.
 
@@ -95,7 +95,7 @@ algo só numa execução.
 | `catalog` | `brickstore` | Usa o existente; se não existir, tenta criar (se não puder, usa `workspace` quando ele existe). |
 | `schema` | `varejo` | Todas as tabelas, volumes e índices ficam aqui. |
 | `marca` | `BrickStore` | Nome da loja: aparece no App, no Genie, nos PDFs e nos e-mails fictícios. |
-| `app_name` / `mcp_app_name` | `brickstore` / `mcp-detetive-produtos` | Workspaces com limite de **3 Apps**: o lab usa 2. O prefixo `mcp-` faz o MCP aparecer no Playground. |
+| `app_name` / `mcp_app_name` | `brickstore` / `mcp-brickstore` | Workspaces com limite de **3 Apps**: o lab usa 2. O prefixo `mcp-` faz o MCP aparecer no Playground. |
 | `llm` | `databricks-llama-4-maverick` | Precisa ter **visão + tool calling**. |
 | `embedding` | `databricks-qwen3-embedding-0-6b` | Multilíngue, bom em português. |
 | `llm_juiz` | `databricks-meta-llama-3-3-70b-instruct` | Juiz dos guardrails (cota separada do LLM principal). |
@@ -148,8 +148,8 @@ INSTALAR
  ├─ 9b. setup/05_genie .................... Genie Agent via API (tabelas, instruções, joins) + Gmail/Calendar/Drive
  ├─ 9c. setup/05d_dados_sensiveis ......... ABAC: governed tag dados_sensiveis em clientes.nome/email + policy de máscara (só a penúltima letra)
  ├─ 10. setup/05b_roteador_llm ............ model service no Unity Gateway (routing + fallback + inference table) + tabelas de governança
- ├─ 11. setup/06_app ...................... Databricks App (supervisor + agentes + guardrails) + MCP "Detetive de Produtos"
- ├─ 12. setup/06b_app_mcp ................. App próprio do MCP: mcp-detetive-produtos (aparece no Playground)
+ ├─ 11. setup/06_app ...................... Databricks App (supervisor + agentes + guardrails) + MCP "Loja BrickStore"
+ ├─ 12. setup/06b_app_mcp ................. App próprio do MCP: mcp-brickstore (aparece no Playground)
  └─ 13. setup/07_dashboard_ai_gateway ..... dashboard AI Gateway Usage Analytics (workspace_id trocado)
 ```
 
@@ -211,7 +211,7 @@ Fora do schema: o App, o Genie *"BrickStore · Genie de Dados"* e o dashboard *"
 | **🔎 Detetive de Produtos** | **Busca visual e por descrição**: foto, texto ou os dois → laudo (tipo, cor, material, estilo, preço máximo) → produtos parecidos com % de compatibilidade. Com foto + texto, o texto manda | MCP → Llama 4 Maverick (visão) ou LLM (texto) → Vector Search |
 | **Busca** | Busca por significado ("luminária para sala escandinava até R$ 300") | `produtos_index` |
 | **Meus pedidos** | Histórico do cliente | `pedidos` |
-| **💬 Assistente** | Chat com anexo de imagem (e 🎙️ microfone, com `enterprise: true`). Mostra **qual agente atendeu**, as ferramentas usadas, **qual modelo respondeu** (🔀) e os selos de **guardrail**; coloca produtos **na sacola de verdade** (`adicionar_a_sacola`) e sabe o que já está nela | supervisor + 3 agentes + MCP Detetive + MCP do Genie + RAG, via roteador do Unity Gateway |
+| **💬 Assistente** | Chat com anexo de imagem (e 🎙️ microfone, com `enterprise: true`). Mostra **qual agente atendeu**, as ferramentas usadas, **qual modelo respondeu** (🔀) e os selos de **guardrail**; coloca produtos **na sacola de verdade** (`adicionar_a_sacola`) e sabe o que já está nela | supervisor + 3 agentes + MCP da Loja + MCP do Genie + RAG, via roteador do Unity Gateway |
 | **🎛️ Estúdio** (modo **Admin**: checkbox no topo) | Painel, **novo produto a partir de PDF** (com as etapas reais do processamento), edição, previsão, **Dados** (pergunte ao Genie em português, com gráfico de barras, linha ou pizza quando pedir, e os botões **Revogar / Liberar** dados sensíveis por **ABAC**), **Conversas** (todas as perguntas de todos os clientes, inclusive as bloqueadas, com agente e modelo), central de ajuda, página do MCP e a aba **Modelo** (roteador × modelo direto) | `ai_parse_document`, Delta DML, sync do VS, Unity Gateway |
 | **SAC por voz** (aba do Estúdio, só com `enterprise: true`) | **Gravar no microfone**, envio de arquivo, histórico de **todos os clientes** (com as 6 ligações gravadas antes) e **Cadastrar no SAC**: abre a solicitação ligada ao **pedido** (aparece em *Meus pedidos*) | **Whisper** (Model Serving) + `ai_classify`, `ai_analyze_sentiment`, `ai_extract` + Lakebase |
 
@@ -293,16 +293,16 @@ SELECT * FROM ai_forecast(
 
 ---
 
-## 🔎 O MCP "Detetive de Produtos"
+## 🛍️ O MCP da Loja
 
 O servidor MCP está publicado em **dois lugares**, com o mesmo código (`app/backend/mcp_detetive.py`):
 
 | Onde | URL | Para quê |
 |------|-----|----------|
-| **App próprio `mcp-detetive-produtos`** (etapa `setup/06b_app_mcp`) | `https://<url-do-mcp-detetive-produtos>/mcp` | Aparece no **AI Playground** e em qualquer cliente MCP. O prefixo `mcp-` no nome do App é o que deixa ele visível no Playground |
+| **App próprio `mcp-brickstore`** (etapa `setup/06b_app_mcp`) | `https://<url-do-mcp-brickstore>/mcp` | Aparece no **AI Playground** e em qualquer cliente MCP. O prefixo `mcp-` no nome do App é o que deixa ele visível no Playground |
 | Dentro do App da loja | `https://<url-da-loja>/mcp` | Usado pelo Assistente da loja (cliente MCP em memória) |
 
-Na raiz do App `mcp-detetive-produtos` há uma página que explica o servidor e lista as ferramentas. As 11 ferramentas:
+Na raiz do App `mcp-brickstore` há uma página que explica o servidor e lista as ferramentas. As 13 ferramentas, em 4 grupos (Detetive de Produtos, catálogo, pós-venda e agenda):
 
 - `investigar_imagem` (foto; texto opcional em `pedido`)
 - `investigar_descricao` (só texto, mesmo laudo da foto)
@@ -315,10 +315,14 @@ Na raiz do App `mcp-detetive-produtos` há uma página que explica o servidor e 
 - `pedidos_do_cliente`
 - `abrir_solicitacao` (pós-venda: troca, devolução, garantia; não duplica uma aberta)
 - `atualizar_solicitacao` (o cliente mudou a escolha: ex. a cor da troca)
+- `criar_evento_agenda` (evento de dia inteiro no Google Agenda de quem está usando)
+- `agendar_entrega_pedido` (a chegada de um pedido na agenda do cliente)
+
+As duas de agenda usam a conexão HTTP `<app>_google_calendar` do Unity Catalog (login Google gerenciado pela Databricks, OAuth por usuário), criada pelo `setup/06_app`: o evento é criado **como quem chamou** (Playground, Genie ou o App). Cada pessoa autoriza o Google Agenda uma vez; se faltar, a ferramenta devolve o link de login.
 
 O assistente do App as descobre por um **cliente MCP em memória** (`tools/list` → `tools/call`). Qualquer
 cliente externo autorizado usa a mesma URL. Para números, o assistente fala com o Genie da loja pelo **servidor MCP
-gerenciado do Genie** (`query_space_<id>` + `poll_response_<id>`), com a Conversation API como reserva. Detalhes em [`docs/MCP_DETETIVE.md`](docs/MCP_DETETIVE.md).
+gerenciado do Genie** (`query_space_<id>` + `poll_response_<id>`), com a Conversation API como reserva. Detalhes em [`docs/MCP_LOJA.md`](docs/MCP_LOJA.md).
 
 ---
 
@@ -389,7 +393,7 @@ graph TD
   juiz --> pos[📦 pos_venda]
   juiz --> ana[📊 analista]
   vendas & pos & ana -- pediu ferramenta --> gf[🛡️ guardrail_ferramentas]
-  gf --> fer[🔧 ferramentas: MCP Detetive, Genie MCP, central de ajuda]
+  gf --> fer[🔧 ferramentas: MCP da Loja, Genie MCP, central de ajuda]
   fer -- volta ao agente --> vendas & pos & ana
   vendas & pos & ana -- resposta --> saida[🛡️ guardrail_saida]
   saida --> memg[🧠 memoria_gravar]
@@ -533,7 +537,7 @@ célula do roteiro mostra quais são e imprime, já preenchidos, os textos para 
 
 | Parte | O quê | Exemplos |
 |:-----:|-------|----------|
-| **A** | Cada componente **sozinho** (A1 a A7) | *Catalog → produtos → Sample Data*; **Document Parsing** (*Agents → Document Parsing*) com a ficha do tênis em PDF: figuras descritas e tabelas extraídas pelo `ai_parse_document`; recomendação (regras + ML) em *Serving → `<app>-recomendador` → Query endpoint*; Genie; roteador: aba **Routing** do `assistente_llm` no AI Gateway (50/50 + fallback) e *"qual modelo é você?"* várias vezes no Playground; MCP Detetive no Playground (*Tools → Add tools → MCP Servers → Custom MCP Server*) com a foto de exemplo do Volume e por descrição; uma **apresentação** de vendas (5 slides, com gráfico) montada pelo **Genie One** (seletor de apps, o quadrado de bolinhas no topo) |
+| **A** | Cada componente **sozinho** (A1 a A7) | *Catalog → produtos → Sample Data*; **Document Parsing** (*Agents → Document Parsing*) com a ficha do tênis em PDF: figuras descritas e tabelas extraídas pelo `ai_parse_document`; recomendação (regras + ML) em *Serving → `<app>-recomendador` → Query endpoint*; Genie; roteador: aba **Routing** do `assistente_llm` no AI Gateway (50/50 + fallback) e *"qual modelo é você?"* várias vezes no Playground; MCP da Loja no Playground (*Tools → Add tools → MCP Servers → Custom MCP Server*) com a foto de exemplo do Volume e por descrição; uma **apresentação** de vendas (5 slides, com gráfico) montada pelo **Genie One** (seletor de apps, o quadrado de bolinhas no topo) |
 | **B** | **Tudo junto no App** (B1 a B25) | **compra** de um boné com a chegada no **Google Agenda** (conecte o `system.ai.google_calendar` antes); **tudo no Assistente** em sequência: pedidos em transporte, tênis de corrida, setup gamer com a trilha *Como cheguei nesta resposta* e o **diagrama** do grafo, monitor na sacola, política de trocas (RAG), memória (*"qual foi a minha última pergunta?"*), **Esquecer** a memória e perguntar de novo, status do pedido, prompt injection e *"sentido da vida"* bloqueados e, com `enterprise: true`, as perguntas faladas (🎙️ Whisper); o **Detetive** por foto, por texto e pelos dois; o **Estúdio** aba por aba, da esquerda para a direita (Painel, novo produto a partir do PDF do headset, Previsão, Dados com gráfico e ABAC mascarado × liberado no Catalog, Conversas); o dashboard **AI Gateway Usage Analytics**; a **B23** service policy com **LLM-as-a-judge** no model service `assistente_llm` (funciona também no workspace gratuito; o bloqueio aparece no chat com o nome da policy); e, no fim, os passos **🏢 Enterprise (Beta)**: **B24** Omnigent (Smart Routing + MCP **web_search** com *"quais as últimas notícias da Databricks?"* + uma **LLM Prompt Classifier Policy** que nega *"qual o sentido da vida?"*), **B25** Genie App Builder (*Build app with Genie* na App Space, respondendo às perguntas do Genie) |
 
 ⚠️ **B23 a B25 em Beta:** se o item não aparecer, um admin habilita em *Settings → Previews*: **Unity Gateway Service Policies** (B23, também no workspace gratuito),
@@ -556,11 +560,11 @@ brickstore/
 │   └── modelos/whisper_pyfunc.py ← 🎙️ Whisper como modelo MLflow pyfunc (só workspace corporativo)
 ├── app/                         ← Databricks Apps
 │   ├── main.py                  ← App da loja (FastAPI): /, /api/*, /mcp, /assistente/grafo, /sair
-│   ├── mcp_main.py              ← App próprio do MCP (mcp-detetive-produtos): /, /mcp
+│   ├── mcp_main.py              ← App próprio do MCP (mcp-brickstore): /, /mcp
 │   ├── backend/
 │   │   ├── servicos.py          ← SQL warehouse, Vector Search, LLM, Volumes, Genie
 │   │   ├── catalogo.py          ← cache de produtos, vitrine, compre junto, recomendações (endpoint + tabela)
-│   │   ├── mcp_detetive.py      ← 🔎 servidor MCP Detetive de Produtos (11 ferramentas)
+│   │   ├── mcp_detetive.py      ← 🛍️ servidor MCP da Loja (13 ferramentas)
 │   │   ├── grafo.py             ← 🕸️ grafo LangGraph: guardrails como nós + supervisor + agentes
 │   │   ├── agente.py            ← prompts e ferramentas dos agentes (Vendas, Pós-venda, Analista)
 │   │   ├── guardrail.py         ← mascaramento, regras de bloqueio e LLM-juiz
@@ -585,7 +589,7 @@ brickstore/
 
 ## 📚 Documentação
 - [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md): fluxos, autenticação e decisões de design
-- [`docs/MCP_DETETIVE.md`](docs/MCP_DETETIVE.md): o servidor MCP em detalhe
+- [`docs/MCP_LOJA.md`](docs/MCP_LOJA.md): o servidor MCP em detalhe
 - [`docs/ENTERPRISE.md`](docs/ENTERPRISE.md): extras do workspace corporativo (SAC por voz com Whisper, service policies, Omnigent, Genie App Builder)
 - [`docs/ESPEC_VAREJO.md`](docs/ESPEC_VAREJO.md): contrato de dados e API (tabelas, colunas, endpoints)
 

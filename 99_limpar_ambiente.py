@@ -14,7 +14,7 @@
 # MAGIC
 # MAGIC | Ordem | Objeto |
 # MAGIC |------:|--------|
-# MAGIC | 1 | App do lab (widget `app_name`, padrão `brickstore`), o App do MCP (`mcp-detetive-produtos`) e as pastas de implantação |
+# MAGIC | 1 | App do lab (widget `app_name`, padrão `brickstore`), o App do MCP (`mcp-brickstore`) e as pastas de implantação |
 # MAGIC | 2 | Índices de Vector Search `produtos_index` e `ajuda_index` |
 # MAGIC | 3 | Endpoint de Vector Search — **só se** o widget `apagar_vs_endpoint = sim` (ele pode ser compartilhado com outros labs) |
 # MAGIC | 4 | Genie "<Marca> · Genie de Dados" (padrão "BrickStore · Genie de Dados") |
@@ -76,10 +76,11 @@ def meu(caminho):
 
 
 MCP_APP = MCP_APP_NAME   # config.yaml → mcp_app_name
-for _app in (APP_NAME, MCP_APP):
+for _app in dict.fromkeys((APP_NAME, MCP_APP, "mcp-detetive-produtos")):   # inclui o nome antigo do App MCP
     if meu(f"/api/2.0/apps/{_app}"):
         tentar(f"App {_app}", lambda _app=_app: w.api_client.do("DELETE", f"/api/2.0/apps/{_app}"))
-tentar("pasta de implantação do MCP", lambda: shutil.rmtree(f"/Workspace/Users/{USUARIO}/.mcp_detetive_app"))
+for _pasta in (".mcp_loja_app", ".mcp_detetive_app"):   # a 2ª é a do nome antigo
+    tentar(f"pasta de implantação do MCP ({_pasta})", lambda _pasta=_pasta: shutil.rmtree(f"/Workspace/Users/{USUARIO}/{_pasta}"))
 if meu(f"/api/2.0/serving-endpoints/{WHISPER_ENDPOINT_NOME}"):   # SAC por voz (só workspace corporativo)
     tentar(f"endpoint de Model Serving {WHISPER_ENDPOINT_NOME}",
            lambda: w.api_client.do("DELETE", f"/api/2.0/serving-endpoints/{WHISPER_ENDPOINT_NOME}"))

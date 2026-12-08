@@ -7,6 +7,7 @@ warehouse 2X-Small só atende o que é por cliente (pedidos e navegação) e as 
 """
 import logging
 import random
+import re
 import threading
 import time
 from collections import Counter
@@ -144,18 +145,31 @@ class Catalogo:
         return [{"nome": d, "n_produtos": c[d]}
                 for d in sorted(c, key=lambda d: ORDEM_DEPTOS.index(d) if d in ORDEM_DEPTOS else 99)]
 
-    def achar(self, ref: str) -> dict | None:
-        """Aceita produto_id ou nome (exato ou parcial)."""
+    def achar(self, ref: str, preco: float | None = None, preferidos: set | None = None) -> dict | None:
+        """Aceita produto_id ou nome (exato ou parcial). Há produtos com o MESMO nome (cores/marcas repetem com preços
+        diferentes): desempata pelo preço citado e pelos produtos que apareceram na conversa."""
         if not ref:
             return None
         ref = ref.strip()
+        m = re.search(r"\b(SKU\d{6})\b", ref)
+        if m and m.group(1) in self.produtos:
+            return self.produtos[m.group(1)]
         if ref in self.produtos:
             return self.produtos[ref]
-        pid = self.por_nome.get(ref.lower())
-        if pid:
-            return self.produtos[pid]
-        cands = [p for p in self.produtos.values() if ref.lower() in p["nome"].lower()]
-        return max(cands, key=lambda p: p.get("popularidade") or 0) if cands else None
+        alvo = re.sub(r"\s*[—–-]\s*", " — ", ref.lower()).strip(" *")
+        cands = [p for p in self.produtos.values() if p["nome"].lower() == alvo] or [
+            p for p in self.produtos.values() if alvo in p["nome"].lower()]
+        if not cands:
+            return None
+
+        def nota(p):
+            n = 0.0
+            if preco:
+                n += 10 if abs(preco_efetivo(p) - preco) < 0.01 else (5 if abs(float(p.get("preco") or 0) - preco) < 0.01 else 0)
+            if preferidos and p["produto_id"] in preferidos:
+                n += 3
+            return (n, p.get("popularidade") or 0)
+        return max(cands, key=nota)
 
     def tambem_compraram(self, produto_id: str, n: int = 12) -> list[dict]:
         out = []

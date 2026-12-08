@@ -106,7 +106,7 @@ tv, fone, caixasom, celular, notebook, teclado, mouse, console, led, cadeira, ga
   `POST /api/estudio/fichas/{chave}/publicar` `{ficha, imagem_path}` → produto, `GET/POST /api/estudio/documentos`, `DELETE /api/estudio/documentos/{arquivo}`,
   `POST /api/estudio/sync/{produtos|ajuda}`, `POST /api/estudio/recalcular`, `POST /api/estudio/recarregar`.
 
-## MCP "Detetive de Produtos" (`brickstore-detetive-de-produtos`)
+## MCP "Loja BrickStore" (`brickstore-loja`)
 Ferramentas: `investigar_imagem(imagem, quantidade)`, `analisar_imagem(imagem)`, `buscar_produtos(consulta, departamento?, preco_max?, quantidade)`,
 `quem_comprou_tambem_comprou(produto, quantidade)`, `compre_junto(produto)`, `ficha_produto(produto)`.
 

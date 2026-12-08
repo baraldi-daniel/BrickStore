@@ -10,6 +10,8 @@ Reserva: se o usuário não conectou o Google ou o App não tem o token dele, de
 import hashlib
 import json
 import logging
+import os
+import re
 import urllib.parse
 from datetime import date, datetime, timedelta
 
@@ -85,6 +87,10 @@ def ics(ev: dict, uid: str) -> str:
                         f"DTEND;VALUE=DATE:{ev['fim'].replace('-', '')}", f"SUMMARY:{esc(ev['titulo'])}",
                         f"DESCRIPTION:{esc(ev['descricao'])}", "BEGIN:VALARM", "TRIGGER:-PT12H", "ACTION:DISPLAY",
                         "DESCRIPTION:Seu pedido chega amanhã", "END:VALARM", "END:VEVENT", "END:VCALENDAR", ""])
+
+
+class SemCriacao(RuntimeError):
+    """O conector só expõe ferramentas de leitura (sem calendar_event_create)."""
 
 
 def _escopos(token: str) -> str:
@@ -190,8 +196,9 @@ async def _mcp_calendar(token: str, ev: dict) -> dict:
         nomes = [f.get("name", "") for f in ferramentas]
         ferr = next((f for f in ferramentas if f.get("name") == "calendar_event_create"), None) or next(
             (f for f in ferramentas if "event" in f.get("name", "") and any(k in f["name"] for k in ("create", "insert", "add"))), None)
+        log.info("calendar: ferramentas do conector: %s", ", ".join(nomes))
         if not ferr:
-            raise RuntimeError(f"o conector não tem ferramenta para criar evento (ferramentas: {', '.join(nomes)[:200]})")
+            raise SemCriacao(", ".join(nomes))
         esquema = ferr.get("inputSchema") or {}
         ki = next((k for k in (esquema.get("properties") or {}) if k.lower().replace("_", "") in
                    ("start", "starttime", "startdatetime", "startdate")), None)
@@ -221,6 +228,70 @@ async def _mcp_calendar(token: str, ev: dict) -> dict:
     return dados
 
 
+# 2ª opção: conexão HTTP do Unity Catalog com o login Google gerenciado pela Databricks (OAuth por usuário, escopo
+# calendar.events). Serve quando o conector MCP do workspace só tem ferramentas de leitura (escrita ainda não liberada).
+CONEXAO_GCAL = os.environ.get("NB_GCAL_CONEXAO", "")
+PREFIXO_GCAL = os.environ.get("NB_GCAL_PREFIXO", "/calendar/v3")
+
+
+class PrecisaLogin(RuntimeError):
+    def __init__(self, msg: str, url: str | None):
+        super().__init__(msg)
+        self.url = url
+
+
+def _url_login(txt: str) -> str | None:
+    m = re.search(r"https://[^\s\"'<>]+", txt or "")
+    return m.group(0).rstrip(".,)") if m else None
+
+
+async def _conexao_calendar(token: str, ev: dict) -> dict:
+    """Cria o evento de dia inteiro pela API do Google Calendar, pela conexão UC (como o usuário do App)."""
+    host = S.ws().config.host.rstrip("/")
+    evento = {"summary": ev["titulo"], "description": ev["descricao"], "start": {"date": ev["inicio"]},
+              "end": {"date": ev["fim"]}, "reminders": {"useDefault": True}}
+    caminho = f"{PREFIXO_GCAL.rstrip('/')}/calendars/primary/events"
+    cab = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    erros = []
+    async with httpx.AsyncClient(timeout=40) as c:
+        tentativas = [
+            ("proxy", f"{host}/api/2.0/unity-catalog/connections/{CONEXAO_GCAL}/proxy{caminho}", evento),
+            ("external-function", f"{host}/api/2.0/external-function",
+             {"connection_name": CONEXAO_GCAL, "method": "POST", "path": caminho, "json": json.dumps(evento)}),
+        ]
+        for nome, url, corpo in tentativas:
+            r = await c.post(url, headers=cab, json=corpo)
+            txt = r.text
+            baixo = txt.lower()
+            # sem login do usuário na conexão: "Credential for user identity(...) is not found ... Please login first ... https://..."
+            if "login first" in baixo or ("credential" in baixo and "not found" in baixo):
+                raise PrecisaLogin(txt[:300], _url_login(txt.replace('\\"', '"')))
+            if r.status_code < 300:
+                try:
+                    dados = r.json()
+                except Exception:
+                    dados = {"resposta": txt[:300]}
+                if isinstance(dados, dict) and isinstance(dados.get("text"), str):   # external-function devolve o corpo como texto
+                    try:
+                        dados = json.loads(dados["text"])
+                    except Exception:
+                        pass
+                if isinstance(dados, dict) and (dados.get("htmlLink") or dados.get("id")):
+                    return dados
+                if isinstance(dados, dict) and dados.get("error"):
+                    erros.append(f"{nome}: {str(dados['error'])[:200]}")
+                    continue
+                erros.append(f"{nome}: resposta inesperada {str(dados)[:200]}")
+                continue
+            if any(k in baixo for k in ("login", "sign in", "authoriz", "consent", "not authenticated", "oauth")):
+                url_login = _url_login(txt)
+                if url_login or "credential" in baixo:
+                    raise PrecisaLogin(txt[:300], url_login)
+            erros.append(f"{nome}: HTTP {r.status_code} {txt[:200]}")
+            log.warning("calendar via conexão %s (%s): HTTP %s %s", CONEXAO_GCAL, nome, r.status_code, txt[:400])
+    raise RuntimeError(" | ".join(erros)[:400])
+
+
 async def agendar_entrega(pedido_id: str, cliente_id: str | None, token_usuario: str | None) -> dict:
     if not cliente_id:
         return {"erro": "Nenhum cliente logado."}
@@ -241,6 +312,27 @@ async def agendar_entrega(pedido_id: str, cliente_id: str | None, token_usuario:
             dados = await _mcp_calendar(token_usuario, ev)
             link = dados.get("htmlLink") or dados.get("html_link") or (dados.get("event") or {}).get("htmlLink")
             return {**base, "criado": True, "via": f"MCP {CONECTOR}", "evento_link": link, "detalhe": dados}
+        except SemCriacao as e:
+            log.warning("Google Calendar via MCP: conector sem ferramenta de criar evento (ferramentas: %s)", e)
+            if CONEXAO_GCAL:     # escrita do MCP não liberada neste workspace: cria pela conexão HTTP do Unity Catalog
+                try:
+                    dados = await _conexao_calendar(token_usuario, ev)
+                    return {**base, "criado": True, "via": f"conexão {CONEXAO_GCAL}", "evento_link": dados.get("htmlLink"),
+                            "detalhe": {k: dados.get(k) for k in ("id", "htmlLink", "summary", "start")}}
+                except PrecisaLogin as pl:
+                    base["aviso"] = ("Falta autorizar o App a criar eventos no seu Google Agenda (uma vez só). Clique em "
+                                     "Conectar Google Agenda, faça o login e tente de novo. Por enquanto, use o link abaixo.")
+                    base["login_conector"] = pl.url or f"{S.ws().config.host.rstrip('/')}/explore/connections/{CONEXAO_GCAL}"
+                    base["erro_mcp"] = str(pl)[:200]
+                    return {**base, "criado": False, "via": "link"}
+                except Exception as e2:
+                    log.warning("Google Calendar via conexão %s falhou: %s", CONEXAO_GCAL, str(e2)[:600])
+                    base["aviso"] = f"Não consegui criar direto na sua agenda ({str(e2)[:160]}). Use o link abaixo."
+                    base["erro_mcp"] = str(e2)[:300]
+                    return {**base, "criado": False, "via": "link"}
+            base["aviso"] = ("Neste workspace, o conector do Google Calendar só oferece ferramentas de leitura (não tem «criar "
+                             "evento»). Use o botão Google Agenda abaixo: o evento já vem preenchido, é só salvar.")
+            base["erro_mcp"] = f"ferramentas do conector: {e}"[:400]
         except Exception as e:
             log.warning("Google Calendar via MCP falhou: %s", str(e)[:600])
             msg = str(e)

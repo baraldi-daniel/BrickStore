@@ -109,7 +109,8 @@ function agendaHTML(r) {
     ${r.evento_link ? `<a class="btn btn-sm" href="${escHTML(r.evento_link)}" target="_blank" rel="noopener">Abrir o evento</a>` : ""}</div>`;
   return `<div class="toast-txt"><b>Chegada prevista: ${escHTML(quando)}</b><span>${escHTML(r.aviso || "Adicione o lembrete à sua agenda:")}</span>
     <div class="agenda-acoes"><a class="btn btn-sm btn-lava" href="${escHTML(r.link_google)}" target="_blank" rel="noopener">Google Agenda</a>
-    <a class="btn btn-sm" href="${escHTML(r.ics_url)}">Baixar .ics</a></div></div>`;
+    <a class="btn btn-sm" href="${escHTML(r.ics_url)}">Baixar .ics</a>${r.login_conector ? `
+    <a class="btn btn-sm" href="${escHTML(r.login_conector)}" target="_blank" rel="noopener">Conectar Google Agenda</a>` : ""}</div></div>`;
 }
 const toastErro = e => toast(`<div class="toast-txt"><b>Algo deu errado</b><span>${escHTML(e.message || e)}</span></div>`, 6000, "erro");
 
@@ -863,7 +864,7 @@ async function dadosAcesso(acao) {
       que roda como quem instalou o lab (dono da tabela).</p></details>`;
   const bl = $("#abac-liberar"), br = $("#abac-revogar");
   const clicar = (b, v) => b && (b.onclick = async () => { b.disabled = true;
-    b.innerHTML = `<span class="spin"></span> ${v ? "liberando" : "revogando"}… (job serverless, ~30 s)`;
+    b.innerHTML = `<span class="spin"></span> ${v ? "liberando" : "revogando"}… (job serverless, de 30 s a 3 min)`;
     if (await dadosAcesso(v)) toast(`<div class="toast-txt"><b>${v ? "Acesso liberado" : "Acesso revogado"}</b><span>Pergunte de novo para ver o efeito.</span></div>`, 3000); });
   clicar(bl, true); clicar(br, false);
   return true;
@@ -1733,7 +1734,7 @@ async function enviarAoAssistente(msg, { anexo = null } = {}) {
   try {
     if (!E.conversaId) E.conversaId = novoIdConversa();
     const corpo = { mensagens: E.chat, conversa_id: E.conversaId,
-                    sacola: E.carrinho.map(i => `${i.quantidade}× ${i.nome}`) };   // o agente sabe o que está na sacola
+                    sacola: E.carrinho.map(i => `${i.quantidade}× ${i.nome} [${i.produto_id}]`) };   // o agente sabe o que está na sacola
     if (E.perfil?.cliente_id) corpo.cliente_id = E.perfil.cliente_id;
     if (anexo) corpo.imagem = anexo.caminho;
     const r = await api("/api/chat", { json: corpo });

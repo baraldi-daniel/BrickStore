@@ -3,7 +3,7 @@ Loja de varejo (BrickStore por padrão — nome em NB_MARCA) — Databricks App 
 
   /                → frontend (HTML/CSS/JS puro, sem build) estilo e-commerce
   /api/...         → API usada pelo frontend (contrato em docs/ESPEC_VAREJO.md)
-  /mcp             → servidor MCP "Detetive de Produtos" (Streamable HTTP) para clientes externos
+  /mcp             → servidor MCP "Loja BrickStore" (Streamable HTTP) para clientes externos
 """
 import asyncio
 import contextlib

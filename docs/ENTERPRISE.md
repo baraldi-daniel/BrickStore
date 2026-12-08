@@ -85,12 +85,12 @@ não dá para anexar policy.
 ### Pré-requisitos
 - **Habilite o Beta:** preview **Unity Gateway Service Policies** ligado em *Settings → Previews* (admin do workspace).
 - `MANAGE` no model service `assistente_llm` (você tem, porque o `INSTALAR` o criou).
-- `EXECUTE` no modelo avaliador (ex.: `system.ai.claude-haiku-4-5`) e `USE CATALOG`/`USE SCHEMA` no catálogo dele.
+- `EXECUTE` no modelo avaliador (ex.: `system.ai.meta-llama-3-3-70b-instruct`) e `USE CATALOG`/`USE SCHEMA` no catálogo dele.
 
 ### Passo a passo (uma policy só)
 1. **Unity Gateway** (barra lateral) → aba **Models** → `assistente_llm` → aba **Policies** → **New policy** → **Service policy**.
 2. **Name:** `brickstore_concorrencia` · **Guardrail type:** Custom · **Implementation:** LLM-as-a-judge · **Phase:** Input + Output ·
-   **Evaluator model service:** Claude Haiku 4.5 (`system.ai.claude-haiku-4-5`).
+   **Evaluator model service:** Llama 3.3 70B (`system.ai.meta-llama-3-3-70b-instruct`; disponível também no workspace gratuito).
 3. **Prompt** (cole como está; não escreva ALLOW/DENY nem formato de saída: o Databricks acrescenta isso):
    ```text
    Você avalia a conversa do assistente de compras da BrickStore.
@@ -183,8 +183,8 @@ BrickStore*, sobre as tabelas que o `INSTALAR` criou.
    gráfico com a receita por departamento e uma lista com os pedidos mais recentes.
    Use os dados de vendas do schema <catalog>.<schema> (pedidos, itens dos pedidos e produtos) e não conte pedidos cancelados.
    ```
-   Se aparecer o quadro **Questions**, responda e clique **Send answers**: catálogo não encontrado → **O nome correto é
-   outro** + o seu `<catalog>.<schema>` (não escolha *Criar dados de exemplo*); falta de acesso → volte ao passo 1;
+   Se aparecer o quadro **Questions**, responda e clique **Send answers**: se o Genie não achar os dados, responda com o seu
+   `<catalog>.<schema>` (não aceite criar dados de exemplo); falta de acesso → volte ao passo 1;
    layout ou cor → aceite a sugestão.
 4. Quando aparecer, clique em **Sign in** e conclua o login na aba nova. Confira a prévia.
 5. Se quiser, refine com um pedido curto: *"Adicione um filtro de departamento no topo"* ou *"Use as cores da

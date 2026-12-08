@@ -137,18 +137,29 @@ if ABAC_OK:
             "content": base64.b64encode(fonte.encode()).decode()})
         cfg_job = {"name": f"{APP_NAME} · acesso a dados sensíveis (ABAC)", "max_concurrent_runs": 1,
                    "parameters": [{"name": "liberar", "default": "false"}],
-                   "tasks": [{"task_key": "acesso", "notebook_task": {"notebook_path": NB_JOB, "source": "WORKSPACE"}}]}
+                   "tasks": [{"task_key": "acesso", "notebook_task": {"notebook_path": NB_JOB, "source": "WORKSPACE"}}],
+                   # serverless otimizado: sobe em segundos (no modo padrão, o workspace corporativo leva minutos)
+                   "performance_target": "PERFORMANCE_OPTIMIZED"}
+
+        def _gravar_job(metodo, corpo):
+            try:
+                return w.api_client.do("POST", f"/api/2.2/jobs/{metodo}", body=corpo)
+            except Exception as e:      # workspace sem o modo otimizado: cria no modo padrão
+                if "performance" not in str(e).lower():
+                    raise
+                cfg_job.pop("performance_target", None)
+                return w.api_client.do("POST", f"/api/2.2/jobs/{metodo}", body=corpo)
         antigo = json.loads(estado_ler("abac") or "{}").get("job_id") if (estado_ler("abac") or "").startswith("{") else None
         if antigo:
             try:   # reinstalação: atualiza o job desta instalação (nunca um de outra pessoa)
                 j = w.api_client.do("GET", "/api/2.2/jobs/get", query={"job_id": antigo})
                 if j.get("creator_user_name") in (None, USUARIO):
-                    w.api_client.do("POST", "/api/2.2/jobs/reset", body={"job_id": antigo, "new_settings": cfg_job})
+                    _gravar_job("reset", {"job_id": antigo, "new_settings": cfg_job})
                     JOB_ID = antigo
             except Exception:
                 pass
         if not JOB_ID:
-            JOB_ID = w.api_client.do("POST", "/api/2.2/jobs/create", body=cfg_job)["job_id"]
+            JOB_ID = _gravar_job("create", cfg_job)["job_id"]
         print(f"＋ job {JOB_ID} «{cfg_job['name']}» (roda como {USUARIO}; o App só dispara)")
     except Exception as e:
         print(f"⚠️ não consegui criar o job de acesso (o App tenta com o próprio service principal): {str(e)[:200]}")

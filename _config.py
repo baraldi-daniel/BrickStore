@@ -10,7 +10,7 @@
 # MAGIC |----------|--------|----------|
 # MAGIC | `CATALOG` | `brickstore` | Catálogo do Unity Catalog (é criado se não existir; se a criação falhar, usa `workspace`) |
 # MAGIC | `SCHEMA` | `varejo` | Schema com todas as tabelas, volumes e índices do lab |
-# MAGIC | `APP_NAME` | `brickstore` | Nome do Databricks App (vitrine de varejo + MCP Detetive de Produtos) |
+# MAGIC | `APP_NAME` | `brickstore` | Nome do Databricks App (vitrine de varejo + MCP da Loja) |
 # MAGIC | `MARCA` | `BrickStore` | Nome da loja fictícia (aparece no App, no Genie e nos dados) |
 # MAGIC | `DOMINIO` | `brickstore.com.br` | Domínio fictício dos e-mails dos clientes (derivado da marca) |
 # MAGIC | `LLM` | `databricks-llama-4-maverick` | Modelo **multimodal** com *tool calling* (visão do Detetive + agente) |
@@ -68,7 +68,7 @@ LLM = dbutils.widgets.get("llm").strip()
 EMBEDDING = dbutils.widgets.get("embedding").strip()
 VS_ENDPOINT = dbutils.widgets.get("vs_endpoint").strip()
 MARCA = dbutils.widgets.get("marca").strip() or "BrickStore"
-MCP_APP_NAME = CFG["mcp_app_name"] or ("mcp-detetive-produtos" if APP_NAME == "brickstore" else f"mcp-{APP_NAME}-detetive")
+MCP_APP_NAME = CFG["mcp_app_name"] or f"mcp-{APP_NAME}"
 LLM_JUIZ = CFG["llm_juiz"]
 ENTERPRISE = str(CFG["enterprise"]).strip().lower() in ("true", "sim", "yes", "1")   # extras do workspace corporativo
 WHISPER_MODELO = CFG["whisper_modelo"]

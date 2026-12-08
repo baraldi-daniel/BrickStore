@@ -156,7 +156,7 @@ for f in fichas:
     print("   •", f)
 print(f"✅ {len(fichas)} fichas copiadas para {VOL_FICHAS}")
 
-# Foto de exemplo para a busca visual no Playground (MCP Detetive): /Volumes/<catalog>/<schema>/midia/exemplos/
+# Foto de exemplo para a busca visual no Playground (MCP da Loja): /Volumes/<catalog>/<schema>/midia/exemplos/
 VOL_EXEMPLOS = f"/Volumes/{CATALOG}/{SCHEMA}/midia/exemplos"
 os.makedirs(VOL_EXEMPLOS, exist_ok=True)
 for f in sorted(os.listdir(f"{REPO_FS}/imagens_exemplo")):

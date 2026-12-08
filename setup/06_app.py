@@ -8,14 +8,14 @@
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC # 06 · Databricks App + MCP "Detetive de Produtos"
+# MAGIC # 06 · Databricks App + MCP "Loja BrickStore"
 # MAGIC
 # MAGIC Implanta a pasta `app/` deste repositório como um **Databricks App** (FastAPI + HTML/JS):
 # MAGIC
 # MAGIC | Rota | O que é |
 # MAGIC |------|---------|
 # MAGIC | `/` | Vitrine da loja: perfis, departamentos, Detetive de Produtos, busca, **Estúdio** e assistente |
-# MAGIC | `/mcp` | **Servidor MCP** "brickstore-detetive-de-produtos" (Streamable HTTP) para clientes externos |
+# MAGIC | `/mcp` | **Servidor MCP** "brickstore-loja" (Streamable HTTP) para clientes externos |
 # MAGIC | `/api/...` | API usada pelo frontend |
 # MAGIC
 # MAGIC O notebook:
@@ -99,6 +99,33 @@ if os.path.exists(DEPLOY_DIR):
     shutil.rmtree(DEPLOY_DIR)
 shutil.copytree(f"{REPO_FS}/app", DEPLOY_DIR, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".venv"))
 
+# 📅 Google Calendar pela conexão HTTP do Unity Catalog (login Google gerenciado pela Databricks, OAuth por usuário,
+# escopo calendar.events). Usada quando o conector MCP system.ai.google_calendar do workspace só tem ferramentas de leitura
+# (a escrita dos conectores system.ai ainda não é liberada em todo workspace). Cada usuário autoriza uma vez.
+GCAL_CONEXAO, GCAL_PREFIXO = f"{APP_NAME.replace('-', '_')}_google_calendar", "/calendar/v3"
+_ESCOPO_GCAL = ("https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events "
+                "offline_access")
+try:
+    try:
+        _c = w.api_client.do("GET", f"/api/2.1/unity-catalog/connections/{GCAL_CONEXAO}")
+        print(f"📅 conexão {GCAL_CONEXAO} já existe")
+    except Exception:
+        _c = w.api_client.do("POST", "/api/2.1/unity-catalog/connections", body={
+            "name": GCAL_CONEXAO, "connection_type": "HTTP",
+            "comment": f"{MARCA}: chegada do pedido no Google Agenda (login Google gerenciado, OAuth por usuário)",
+            "options": {"host": "https://www.googleapis.com", "port": "443", "base_path": "/",
+                        "oauth_provider": "OAUTH_PROVIDER_GOOGLE_CALENDAR", "oauth_scope": _ESCOPO_GCAL}})
+        print(f"＋ conexão {GCAL_CONEXAO} (HTTP · Google Calendar · OAuth por usuário)")
+    _base = ((_c.get("options") or {}).get("base_path") or "").rstrip("/")
+    GCAL_PREFIXO = "" if "calendar/v3" in _base else "/calendar/v3"
+    try:
+        spark.sql(f"GRANT USE CONNECTION ON CONNECTION `{GCAL_CONEXAO}` TO `account users`")
+    except Exception as e:
+        print("   (GRANT USE CONNECTION:", str(e)[:120], ")")
+except Exception as e:
+    GCAL_CONEXAO = ""
+    print(f"📅 sem a conexão HTTP do Google Calendar ({str(e)[:150]}): o App usa o conector MCP ou o link do Google Agenda")
+
 APP_YAML = f"""command: ["python", "main.py"]
 env:
   - name: NB_MARCA
@@ -131,6 +158,10 @@ env:
     value: "{'true' if WHISPER_SEMPRE_LIGADO else 'false'}"
   - name: NB_WAREHOUSE_ID
     valueFrom: sql-warehouse
+  - name: NB_GCAL_CONEXAO
+    value: "{GCAL_CONEXAO}"
+  - name: NB_GCAL_PREFIXO
+    value: "{GCAL_PREFIXO}"
 """
 if LAKEBASE_PROJETO:
     APP_YAML += f"""  - name: NB_LAKEBASE
@@ -184,7 +215,7 @@ DESCRICAO = f"{MARCA} — loja de departamentos fictícia com Detetive de Produt
 # Autorização de usuário: o App age EM NOME de quem está usando só para criar o evento "Chega hoje" no
 # Google Calendar dessa pessoa (conector MCP system.ai.google_calendar do Unity Gateway). Se o workspace
 # recusar o escopo, a reserva publica sem ele (o botão de agenda usa link/.ics).
-ESCOPOS_USUARIO = ["ai-gateway"]
+ESCOPOS_USUARIO = ["ai-gateway"] + (["catalog.connections"] if GCAL_CONEXAO else [])   # conector MCP + conexão do Google Calendar
 corpo_app = {"name": APP_NAME, "description": DESCRICAO, "resources": recursos, "user_api_scopes": ESCOPOS_USUARIO}
 print(f"App {APP_NAME}:", app_publicar(w, corpo_app, {k: v for k, v in corpo_app.items() if k != "user_api_scopes"}),
       "(o compute do App leva ~2-4 min para subir)")

@@ -22,7 +22,7 @@ marca: BrickStore            # aparece no App, no Genie, nos PDFs e nos e-mails 
 
 # Databricks Apps (o lab usa 2: a loja e o MCP)
 app_name: brickstore         # App da loja
-mcp_app_name: mcp-detetive-produtos   # App só do MCP (o prefixo mcp- faz ele aparecer no Playground)
+mcp_app_name: mcp-brickstore   # App só do MCP (o prefixo mcp- faz ele aparecer no Playground)
 
 # Modelos (Foundation Model APIs)
 llm: databricks-llama-4-maverick                    # visão + tool calling (Detetive e agentes)

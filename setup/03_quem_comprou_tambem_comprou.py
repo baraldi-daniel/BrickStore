@@ -24,7 +24,7 @@
 # MAGIC | `lift` | confianca / (pedidos com B / total) | quantas vezes **acima do acaso**; > 1 = associação real |
 # MAGIC
 # MAGIC Guardamos os **20 melhores B para cada A**, ordenados por `n_juntos × ln(1 + lift)` (força × relevância).
-# MAGIC O App e o MCP Detetive de Produtos leem essa tabela direto ("Porque você comprou «X»", "Compre junto").
+# MAGIC O App e o MCP da Loja leem essa tabela direto ("Porque você comprou «X»", "Compre junto").
 # MAGIC Também criamos visões para o Genie responder perguntas como *"quais são as cestas mais fortes?"*.
 
 # COMMAND ----------

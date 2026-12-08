@@ -1,7 +1,11 @@
 """
-🔎 MCP "Detetive de Produtos" — servidor MCP (Model Context Protocol) da loja.
+🛍️ MCP da Loja — servidor MCP (Model Context Protocol) da BrickStore, com 4 grupos de ferramentas:
+  • 🔎 Detetive de Produtos: busca visual e por descrição (investigar_imagem, investigar_descricao, analisar_imagem);
+  • 🛒 catálogo e recomendação: buscar_produtos, quem_comprou_tambem_comprou, compre_junto, ficha_produto, recomendar_para_cliente;
+  • 📦 pós-venda: pedidos_do_cliente, abrir_solicitacao, atualizar_solicitacao;
+  • 📅 agenda: criar_evento_agenda, agendar_entrega_pedido (Google Calendar pela conexão do Unity Catalog, como o usuário).
 
-Ideia: BUSCA VISUAL e POR DESCRIÇÃO. O cliente mostra a FOTO DE UM PRODUTO (um tênis, uma poltrona, um headset...),
+Detetive de Produtos — ideia: BUSCA VISUAL e POR DESCRIÇÃO. O cliente mostra a FOTO DE UM PRODUTO (um tênis, uma poltrona, um headset...),
 DESCREVE em texto o que quer ("tênis azul leve pra correr, até R$ 400") ou faz os dois ("igual a este, mas em preto").
 O Detetive monta um LAUDO (tipo, cor, material, estilo, detalhes, preço máximo) e encontra no catálogo os produtos parecidos.
 
@@ -25,24 +29,26 @@ import logging
 import re
 import uuid
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 
 from . import servicos as S
 from . import lakebase
+from . import agenda as AG
 from .agenda import previsao_entrega
 from .catalogo import CATALOGO, preco_efetivo
 
 log = logging.getLogger("varejo")
 
 mcp = MCPServer(
-    name="brickstore-detetive-de-produtos",
-    title=f"Detetive de Produtos · {S.MARCA}",
+    name=f"{re.sub(r'[^a-z0-9]+', '-', S.MARCA.lower()).strip('-')}-loja",
+    title=f"MCP da Loja · {S.MARCA}",
     instructions=(
-        f"Ferramentas da loja {S.MARCA} para encontrar produtos pela FOTO de um produto (busca visual) e por texto, "
-        "e para recomendar 'quem comprou também comprou' e kits 'compre junto'. Use investigar_imagem quando o usuário "
-        "mostrar a foto de um produto (com o texto que ele escrever junto em `pedido`); investigar_descricao para o laudo + "
-        "parecidos a partir de uma descrição em texto; buscar_produtos para buscas simples em texto; quem_comprou_tambem_comprou, compre_junto e "
-        "ficha_produto para um produto específico. Imagens: caminho no Volume de mídia da loja (/Volumes/<catalog>/<schema>/midia/...), data URI ou base64."),
+        f"Ferramentas da loja {S.MARCA}. DETETIVE DE PRODUTOS: investigar_imagem quando o usuário mostrar a FOTO de um produto "
+        "(com o texto que ele escrever junto em `pedido`); investigar_descricao para o laudo + parecidos a partir de uma descrição. "
+        "CATÁLOGO: buscar_produtos (busca em texto), quem_comprou_tambem_comprou, compre_junto, ficha_produto, recomendar_para_cliente. "
+        "PÓS-VENDA: pedidos_do_cliente, abrir_solicitacao (trocas, devoluções, garantia, só pedidos entregues), atualizar_solicitacao. "
+        "AGENDA: criar_evento_agenda (evento de dia inteiro no Google Agenda de quem está usando) e agendar_entrega_pedido. "
+        "Imagens: caminho no Volume de mídia da loja (/Volumes/<catalog>/<schema>/midia/...), data URI ou base64."),
     version="1.0.0",
 )
 
@@ -523,6 +529,67 @@ def abrir_solicitacao(cliente_id: str, tipo: str, pedido_id: str, motivo: str, p
                   VALUES (:pr, :c, :p, :prod, :t, :m, 'Aberta', :pz, current_timestamp())""",
               {"pr": protocolo, "c": cliente_id, "p": pedido_id, "prod": produto_id, "t": tipo, "m": motivo[:500], "pz": prazo})
     return {"protocolo": protocolo, "tipo": tipo, "pedido": ped[0], "status": "Aberta", "prazo": prazo, "gravado_em": gravado_em}
+
+
+# ───────────── 📅 agenda (Google Calendar pela conexão HTTP do Unity Catalog, como o usuário) ─────────────
+def _token_do_usuario(ctx: Context | None) -> str | None:
+    """O Databricks Apps repassa o login de quem chamou (Playground, Genie, App da loja) em x-forwarded-access-token."""
+    try:
+        req = ctx.request_context.request if ctx else None
+        return req.headers.get("x-forwarded-access-token") if req is not None else None
+    except Exception:
+        return None
+
+
+def _rodar(coro):
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(1) as ex:
+        return ex.submit(asyncio.run, coro).result()
+
+
+def _criar_na_agenda(ctx: Context | None, ev: dict) -> dict:
+    if not AG.CONEXAO_GCAL:
+        return {"erro": "conexão do Google Calendar não configurada neste App (rode o setup/06b_app_mcp)"}
+    token = _token_do_usuario(ctx)
+    if not token:
+        return {"erro": "sem o login do usuário: o App MCP precisa da autorização de usuário (escopo catalog.connections)"}
+    try:
+        dados = _rodar(AG._conexao_calendar(token, ev))
+        return {"criado": True, "evento_link": dados.get("htmlLink"), "id": dados.get("id"), "titulo": ev["titulo"],
+                "data": ev["inicio"], "via": f"conexão {AG.CONEXAO_GCAL}"}
+    except AG.PrecisaLogin as e:
+        return {"criado": False, "precisa_login": True, "login": e.url,
+                "mensagem": "Abra o link de login, autorize o Google Agenda (uma vez só) e peça de novo."}
+    except Exception as e:
+        return {"criado": False, "erro": str(e)[:300]}
+
+
+@ferramenta(title="Criar evento na agenda",
+            description="Cria um evento de DIA INTEIRO no Google Agenda de quem está usando (calendário principal), pela "
+                        "conexão do Unity Catalog com login Google por usuário. Use para lembretes ('coloca na minha agenda "
+                        "dia 15/12: ...'). `data` no formato AAAA-MM-DD. Se voltar precisa_login, mostre o link ao usuário.")
+def criar_evento_agenda(titulo: str, data: str, descricao: str | None = None, ctx: Context | None = None) -> dict:
+    from datetime import date, timedelta
+    try:
+        dia = date.fromisoformat(data.strip()[:10])
+    except ValueError:
+        return {"erro": "data inválida; use AAAA-MM-DD"}
+    ev = {"titulo": titulo[:200], "descricao": (descricao or "")[:2000], "inicio": dia.isoformat(),
+          "fim": (dia + timedelta(days=1)).isoformat()}
+    return _criar_na_agenda(ctx, ev)
+
+
+@ferramenta(title="Agendar a chegada do pedido",
+            description=f"Põe no Google Agenda do cliente um evento 'Chega hoje: pedido {S.MARCA} ...' na data prevista de "
+                        "entrega de um pedido (com os itens e o valor). Use quando o cliente pedir para lembrar da entrega.")
+def agendar_entrega_pedido(cliente_id: str, pedido_id: str, ctx: Context | None = None) -> dict:
+    ped = AG._pedido(pedido_id.strip().upper(), cliente_id.strip().upper())
+    if not ped:
+        return {"erro": f"pedido {pedido_id} não encontrado para este cliente"}
+    if not ped["previsao"]:
+        return {"erro": f"o pedido {pedido_id} está {str(ped['status']).lower()} e não tem entrega prevista"}
+    return {**_criar_na_agenda(ctx, AG._evento(ped)), "previsao_entrega": ped["previsao"]}
 
 
 def ferramentas_openai(tools) -> list[dict]:

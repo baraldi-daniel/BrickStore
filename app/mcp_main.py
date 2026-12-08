@@ -1,5 +1,5 @@
 """
-App PRÓPRIO do MCP "Detetive de Produtos" (Databricks App `mcp-detetive-produtos`).
+App PRÓPRIO do MCP da Loja (Databricks App `mcp-<app>`, ex.: `mcp-brickstore`).
 
 Mesmo servidor MCP que o App da loja monta em /mcp (backend/mcp_detetive.py), publicado sozinho para aparecer
 em **Playground → Tools → Add tools → MCP Servers → Custom MCP Server** (o prefixo `mcp-` no nome do App deixa ele visível lá).
@@ -36,7 +36,7 @@ async def lifespan(_app):
         yield
 
 
-app = FastAPI(title=f"{S.MARCA} · MCP Detetive de Produtos", lifespan=lifespan)
+app = FastAPI(title=f"{S.MARCA} · MCP da Loja", lifespan=lifespan)
 
 
 @app.get("/api/saude")
@@ -50,20 +50,20 @@ async def index():
     linhas = "".join(
         f"<tr><td><code>{html.escape(t.name)}</code></td><td>{html.escape(t.description or '')}</td></tr>" for t in ferramentas)
     status = "✅ catálogo carregado" if CATALOGO.pronto else "⏳ carregando o catálogo..."
-    return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>MCP Detetive de Produtos</title>
+    return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>MCP da Loja</title>
 <style>body{{font-family:'DM Sans',Arial,sans-serif;max-width:960px;margin:40px auto;padding:0 20px;color:#0B2026}}
 h1{{margin:0}} .tag{{color:#FF3621;font-weight:700;letter-spacing:.08em;font-size:12px}}
 table{{border-collapse:collapse;width:100%;margin-top:16px}} td{{border-top:1px solid #e5e5e5;padding:8px;vertical-align:top;font-size:14px}}
 code{{background:#f3f3f1;padding:2px 6px;border-radius:4px}} .box{{background:#f7f7f5;border-left:4px solid #FF3621;padding:12px 16px;margin:16px 0}}</style>
 </head><body>
 <div class="tag">{html.escape(S.MARCA.upper())} · SERVIDOR MCP</div>
-<h1>🔎 Detetive de Produtos</h1>
+<h1>🛍️ MCP da Loja</h1>
 <p>Servidor <b>MCP</b> (Model Context Protocol) da loja {html.escape(S.MARCA)}. Ele faz <b>busca visual</b> (foto de um
 produto → produtos parecidos), busca no catálogo (Vector Search), aplica o "quem comprou também comprou", recomenda com o modelo de ML
-e consulta/abre solicitações de pós-venda. {status} ({len(CATALOGO.produtos)} produtos).</p>
+consulta/abre solicitações de pós-venda e põe eventos no Google Agenda de quem usa. {status} ({len(CATALOGO.produtos)} produtos).</p>
 <div class="box"><b>Endpoint MCP:</b> <code>/mcp</code> (Streamable HTTP)<br>
 <b>Usar no Playground:</b> Playground → modelo com tools (ex.: GPT OSS 120B) → <i>Tools</i> → <i>Add tools</i> →
-aba <i>MCP Servers</i> → <i>Custom MCP Server</i> → <code>mcp-detetive-produtos</code> → <i>Save</i>.</div>
+aba <i>MCP Servers</i> → <i>Custom MCP Server</i> → <code>{html.escape(os.environ.get("DATABRICKS_APP_NAME", "mcp-brickstore"))}</code> → <i>Save</i>.</div>
 <h3>Ferramentas ({len(ferramentas)})</h3><table>{linhas}</table>
 </body></html>"""
 

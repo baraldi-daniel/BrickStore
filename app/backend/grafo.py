@@ -344,7 +344,10 @@ RX_VER_SACOLA = re.compile(r"\b(o que|quais?|quantos?|quanto|qual)\b.{0,40}\b(te
 RX_ESVAZIAR_SACOLA = re.compile(r"\b(esvazi\w*|limp[ae]\w*|zer[ae]\w*)\b.{0,25}\b(sacola|carrinho)\b|"
                                 r"\b(tir[ae]|remov\w*|apag\w*)\b.{0,10}\btudo\b.{0,25}\b(sacola|carrinho)\b|"
                                 r"\b(sacola|carrinho)\b.{0,15}\b(vazi[ao]|zerad[ao])\b", re.I)
-RX_ITEM_SACOLA = re.compile(r"^\s*(\d+)\s*[×x]\s*(.+)$")
+RX_ITEM_SACOLA = re.compile(r"^\s*(\d+)\s*[×x]\s*(.+?)(?:\s*\[(SKU\d{6})\])?\s*$")
+# "coloca esses itens / todos / o kit na sacola": vale para todos os produtos da última resposta
+RX_TODOS_ITENS = re.compile(r"\b(esses|estes|todos|tudo|eles|elas|o kit|os itens|os produtos|todos os)\b", re.I)
+RX_PRODUTO_CITADO = re.compile(r"\*\*([^*\n]{6,90}?)\*\*[^\n]{0,40}?R\$\s?([\d.]+,\d{2})")
 
 
 def _itens_sacola(estado: Estado) -> list[tuple[int, str, dict | None]]:
@@ -352,9 +355,67 @@ def _itens_sacola(estado: Estado) -> list[tuple[int, str, dict | None]]:
     itens = []
     for x in estado.get("sacola_atual") or []:
         m = RX_ITEM_SACOLA.match(str(x))
-        qtd, nome = (int(m.group(1)), m.group(2).strip()) if m else (1, str(x).strip())
-        itens.append((qtd, nome, CATALOGO.achar(nome)))
+        qtd, nome, sku = (int(m.group(1)), m.group(2).strip(), m.group(3)) if m else (1, str(x).strip(), None)
+        itens.append((qtd, nome, CATALOGO.produtos.get(sku) if sku else CATALOGO.achar(nome)))
     return itens
+
+
+def _citados_na_ultima_resposta(estado: Estado) -> list[tuple[str, float]]:
+    """Produtos (nome em **negrito** + preço) da última resposta do assistente, na ordem em que aparecem."""
+    ant = [m for m in (estado.get("mensagens") or [])[:-1] if m.get("role") == "assistant"]
+    if not ant:
+        return []
+    from . import servicos as S2
+    vistos, out = set(), []
+    for nome, preco in RX_PRODUTO_CITADO.findall(str(ant[-1].get("content") or "")):
+        nome = nome.strip(" :")
+        if nome.lower() not in vistos and "total" not in nome.lower():
+            vistos.add(nome.lower()); out.append((nome, S2.numero_br(preco)))
+    return out
+
+
+def _preco_citado(estado: Estado, nome: str) -> float | None:
+    for n, preco in _citados_na_ultima_resposta(estado):
+        if n.lower() == nome.lower().strip(" *"):
+            return preco
+    return None
+
+
+def _resumo_sacola(adicionados: list[dict], ja: list[str], estado: Estado) -> str:
+    from .catalogo import preco_efetivo
+    brl = lambda v: f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    partes = []
+    if adicionados:
+        partes.append("Coloquei na sua sacola:\n\n" + "\n".join(
+            f"- {a.get('quantidade', 1)}× **{a['nome']}** — {brl(preco_efetivo(a) * a.get('quantidade', 1))}" for a in adicionados))
+    if ja:
+        partes.append("Já estavam na sacola: " + ", ".join(f"**{n}**" for n in ja) + ".")
+    total = sum(preco_efetivo(p) * q for q, _n, p in _itens_sacola(estado) if p) + sum(
+        preco_efetivo(a) * a.get("quantidade", 1) for a in adicionados)
+    partes.append(f"**Total da sacola: {brl(total)}** (ainda não comprado). Quer finalizar o pedido?")
+    return "\n\n".join(partes)
+
+
+def _adicionar_citados(estado: Estado) -> dict | None:
+    """'Coloca esses itens na sacola': põe TODOS os produtos da última resposta, sem depender do modelo listar um a um."""
+    from .catalogo import CATALOGO
+    citados = _citados_na_ultima_resposta(estado)
+    if len(citados) < 2:
+        return None
+    na_sacola = {p["produto_id"] for _q, _n, p in _itens_sacola(estado) if p}
+    adicionados, ja = [], []
+    for nome, preco in citados:
+        p = CATALOGO.achar(nome, preco=preco)
+        if not p:
+            continue
+        if p["produto_id"] in na_sacola:
+            ja.append(p["nome"]); continue
+        na_sacola.add(p["produto_id"])
+        adicionados.append({**CATALOGO.resumo(p), "quantidade": 1})
+    if not adicionados and not ja:
+        return None
+    return {"resposta": _resumo_sacola(adicionados, ja, estado), "pendentes": [], "sacola": adicionados,
+            "usadas": ["adicionar_a_sacola"], "trilha": ["sacola"]}
 
 
 def _ver_sacola(estado: Estado) -> dict:
@@ -400,6 +461,11 @@ def _no_agente(agente: str):
             return _finalizar(estado)   # "quero finalizar a compra": abre a sacola, sem LLM nem ferramenta
         if estado.get("rodada", 0) == 0 and RX_ESVAZIAR_SACOLA.search(pedido_txt):
             return _esvaziar_sacola(estado)   # "esvazie minha sacola": o App esvazia (campo acao)
+        if (estado.get("rodada", 0) == 0 and RX_PEDIDO_SACOLA.search(pedido_txt) and RX_TODOS_ITENS.search(pedido_txt)
+                and not _troca_em_andamento(estado)):
+            feito = _adicionar_citados(estado)
+            if feito:
+                return feito   # "coloca esses itens na sacola": todos os produtos da última resposta, pelo SKU certo
         if estado.get("rodada", 0) == 0 and RX_VER_SACOLA.search(pedido_txt) and not RX_PEDIDO_SACOLA.search(pedido_txt):
             return _ver_sacola(estado)   # "o que tem na minha sacola?": responde pelo estado real, sem adicionar nada
         msgs = list(estado.get("msgs") or _msgs_iniciais(estado, esp))
@@ -523,13 +589,20 @@ async def _executar(cliente: Client, nome: str, args: dict, token_usuario: str |
             return await asyncio.to_thread(_suporte, args.get("pergunta", ""))
         if nome == "adicionar_a_sacola":   # o App coloca na sacola de verdade quando recebe o campo "sacola" da resposta
             from .catalogo import CATALOGO
-            p = CATALOGO.achar(str(args.get("produto") or ""))
+            ref = str(args.get("produto") or "")
+            try:
+                preco = float(args.get("preco")) if args.get("preco") not in (None, "") else None
+            except (TypeError, ValueError):
+                preco = None
+            preferidos = {pid for pid in (estado.get("produtos") or {})}
+            p = CATALOGO.achar(ref, preco=preco or _preco_citado(estado, ref), preferidos=preferidos)
             if not p:
                 return {"erro": "produto não encontrado no catálogo; peça o nome exato"}
             pedido_txt = _ultima(estado).split("\n\n[")[0]
             if not (RX_PEDIDO_SACOLA.search(pedido_txt) or RX_INTENCAO_COMPRA.search(pedido_txt)):
                 return {"adicionado": False, "motivo": "o cliente não pediu para colocar na sacola nesta mensagem; não adicione"}
-            ja = any(nome_s.lower() == p["nome"].lower() for _, nome_s, _p in _itens_sacola(estado))
+            ja = any(_p and _p["produto_id"] == p["produto_id"] for _, _n, _p in _itens_sacola(estado)) or any(
+                x.get("produto_id") == p["produto_id"] for x in estado.get("sacola") or [])
             if ja and not re.search(r"\bmais\b|\boutr[oa]s?\b|\b\d+\s*(unidades|x|×)|quantidade", pedido_txt, re.I):
                 return {"adicionado": False, "ja_na_sacola": True, "produto": CATALOGO.resumo(p),
                         "motivo": "já está na sacola; não adicione de novo (só se o cliente pedir mais unidades)"}
@@ -634,6 +707,10 @@ def guardrail_saida(estado: Estado) -> dict:
         trechos = ", ".join(sorted(set(RX_CJK.findall(texto))))[:80]
         texto = _corrigir_idioma(texto)
         eventos.append(_evento(estado, "saida", "idioma", "corrigido", f"trechos em outro idioma: {trechos}", texto))
+    # 0c) sacola: o modelo às vezes lista itens que não entraram (ou com o preço de outro produto de mesmo nome)
+    if (estado.get("sacola") and "adicionar_a_sacola" in (estado.get("usadas") or [])
+            and "sacola" not in (estado.get("trilha") or [])[-1:]):
+        texto = _resumo_sacola(list(estado.get("sacola") or []), [], estado)
     # 1) vazamento do prompt do sistema
     n = _norm(texto)
     if any(f in n for f in TRECHOS_PROMPT):
@@ -786,7 +863,7 @@ ROTULOS_NOS = {"__start__": "▶ mensagem do cliente", "__end__": "✔ resposta"
                "bloqueio": "⛔ Bloqueio<br/><small>resposta padrão</small>",
                "vendas": "🛍️ Agente de Vendas", "pos_venda": "📦 Agente de Pós-venda", "analista": "📊 Agente Analista",
                "guardrail_ferramentas": "🛡️ Permissões das ferramentas<br/><small>só as do agente · cliente logado</small>",
-               "ferramentas": "🔧 Ferramentas<br/><small>MCP Detetive · Genie MCP · Calendar MCP</small>",
+               "ferramentas": "🔧 Ferramentas<br/><small>MCP da Loja · Genie MCP · Calendar MCP</small>",
                "guardrail_saida": "🛡️ Revisão da resposta<br/><small>PII · vazamento · fundamentação</small>"}
 
 

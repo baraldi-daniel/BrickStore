@@ -7,7 +7,7 @@
   Navegador ───────────► │  FastAPI (main.py)                                                                   │
   (HTML/CSS/JS puro)     │   ├─ /            frontend estilo streaming (static/)                                │
                          │   ├─ /api/*       vitrine · produto · busca · pedido · detetive · chat · estúdio      │
-  Clientes MCP ────────► │   └─ /mcp         servidor MCP "brickstore-detetive-de-produtos"       │
+  Clientes MCP ────────► │   └─ /mcp         servidor MCP "brickstore-loja"       │
   (Playground, Claude…)  │                                                                                      │
                          │  backend/                                                                            │
                          │   catalogo.py ── cache em memória (produtos, estilos, regras, mais vendidos)                │
@@ -93,7 +93,7 @@
   a SP recebe `USAGE`/`SELECT, INSERT, UPDATE` no schema `loja` e `USE CATALOG`/`SELECT` no catálogo registrado.
 
 ### 4. Detetive de Produtos
-Veja [MCP_DETETIVE.md](MCP_DETETIVE.md).
+Veja [MCP_LOJA.md](MCP_LOJA.md).
 
 ### 5. Assistente: grafo LangGraph com guardrails, supervisor e agentes
 A orquestração é um `StateGraph` do **LangGraph** (`backend/grafo.py`). Cada guardrail é um nó; um bloqueio desvia para o nó
