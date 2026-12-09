@@ -289,7 +289,6 @@ SELECT * FROM ai_forecast(
 - **Sob demanda no App:** `app/backend/previsao.py` → `prever(filtro_tipo, valor, metrica, granularidade, ...)`. O usuário escolhe
   total, departamento, tipo ou produto; receita ou quantidade; por dia ou por semana. O `ai_forecast` roda **na hora** no
   warehouse, em cerca de 2 a 5 s.
-- **Genie:** *"Qual a previsão de receita de Eletrônicos para as próximas 4 semanas?"*
 
 > `ai_forecast` roda no **SQL warehouse**; no compute serverless de notebooks ele pode estar desabilitado
 > (*"AI function ai_forecast is in preview and currently disabled in this environment"*). Por isso a etapa roda a
