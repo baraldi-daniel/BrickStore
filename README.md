@@ -183,7 +183,7 @@ Tudo é **fictício** e determinístico.
 | Tabela | `recomendacoes_personalizadas` | Top 12 por cliente do modelo híbrido, com o **motivo** (pontuação em lote) |
 | Tabela | `avaliacao_recomendacao`, `importancia_features_recomendacao` | Placar (hit-rate, NDCG, precision@10) e importância das features |
 | Modelo UC | `modelo_recomendacao` | Ranking Gradient Boosting registrado via MLflow |
-| Modelo UC | `recomendador` | pyfunc servido: `cliente_id` → top-N (produto, score, motivo), com o GBM embutido e cold start por popularidade |
+| Modelo UC | `recomendador` | pyfunc servido: `cliente_id` → top-N (produto, score, motivo) **já pontuado em lote pelo GBM**; cliente desconhecido recebe os mais vendidos (cold start) |
 | Endpoint | `<app>-recomendador` | **Model Serving** (CPU Small, scale to zero) consultado pelo App em "Recomendado para você" |
 | Tabela | `previsao_vendas` | Previsão diária de receita e itens por departamento (30 dias) gerada com **`ai_forecast`**, com intervalo de 80% |
 | View | `vw_vendas_previsao` | Real (últimos 60 dias) + previsto, pronta para gráfico |
@@ -246,7 +246,7 @@ outra ficha: `python ferramentas/gerar_ficha_nova.py`.
 O mesmo desenho dos grandes marketplaces (geração de candidatos → ranking), em `setup/03b_modelo_ml`:
 
 1. **Candidatos:** regras de associação (SQL) + **SVD** da matriz cliente × produto ("clientes parecidos com você") + populares no estilo favorito.
-2. **Ranking:** `HistGradientBoostingClassifier` com 20 features. Entre elas: lift, confiança e n_juntos da regra; score do SVD; afinidade do cliente com o estilo e o departamento; preço, desconto, avaliação e popularidade; segmento de fidelidade.
+2. **Ranking (classificação binária):** cada par (cliente, produto candidato) recebe o rótulo **1 se o cliente comprou o produto no pedido seguinte**, senão 0. Um `HistGradientBoostingClassifier` aprende essa probabilidade, e ela vira a ordem das recomendações. São 20 features. Entre elas: lift, confiança e n_juntos da regra; score do SVD; afinidade do cliente com o estilo e o departamento; preço, desconto, avaliação e popularidade; segmento de fidelidade.
 3. **Avaliação temporal sem vazamento:** o último pedido de cada cliente é o teste, e regras e SVD são recalculados só com o passado. Placar típico com os dados do lab:
 
 | Abordagem | Hit-rate@10 |
@@ -257,7 +257,7 @@ O mesmo desenho dos grandes marketplaces (geração de candidatos → ranking), 
 | **Híbrido (regras + SVD + ranking ML)** | **~23%** |
 
 4. **Publicação:** experimento e modelo no **MLflow + Unity Catalog** (`modelo_recomendacao`) e pontuação em **lote** para todos os clientes (`recomendacoes_personalizadas`).
-5. **Modelo servido em endpoint** (`setup/03c_servir_modelo`): o resultado vira um **pyfunc** `recomendador` no Unity Catalog, publicado no endpoint de **Model Serving** `<app>-recomendador` (CPU Small, *scale to zero*):
+5. **Modelo servido em endpoint** (`setup/03c_servir_modelo`): o resultado vira um **pyfunc** `recomendador` no Unity Catalog, publicado no endpoint de **Model Serving** `<app>-recomendador` (CPU Small, *scale to zero*). O endpoint **não roda o Gradient Boosting a cada chamada**: ele devolve o top-N que o GBM já pontuou em lote para o cliente (e os mais vendidos para cliente desconhecido). Para atualizar as recomendações, rode de novo o `03b` e o `03c`.
 
 ```bash
 curl -X POST "$DATABRICKS_HOST/serving-endpoints/<app>-recomendador/invocations" \
